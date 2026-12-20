@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.SudokuNoAds" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#FFF7F9FC</item>
+        <item name="android:navigationBarColor">#FFFFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">#FFF7F9FC</item>
+    </style>
+</resources>
