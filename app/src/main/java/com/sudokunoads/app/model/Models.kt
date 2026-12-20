@@ -379,6 +379,7 @@ sealed class AppRoute {
     data object Settings : AppRoute()
     data object BasicRules : AppRoute()
     data object Strategies : AppRoute()
+    data class StrategyPractice(val strategyId: String) : AppRoute()
     data object Favorites : AppRoute()
     data object HelpCenter : AppRoute()
     data object About : AppRoute()

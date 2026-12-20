@@ -55,6 +55,7 @@ private fun SudokuAppRoot() {
     var dailyPerfectWins by remember { mutableStateOf(repo.loadDailyPerfectWins()) }
     var arrowsStats by remember { mutableStateOf(repo.loadArrowsStats()) }
     var favorites by remember { mutableStateOf(repo.loadFavorites()) }
+    var practiceCounts by remember { mutableStateOf(repo.loadPracticeCounts()) }
     var activeGame by remember { mutableStateOf(repo.loadActiveGame()) }
 
     val backStack = remember { mutableStateListOf<AppRoute>(AppRoute.Main(BottomTab.HOME)) }
@@ -744,7 +745,29 @@ private fun SudokuAppRoot() {
                         }
 
                         AppRoute.BasicRules -> BasicRulesScreen(onBack = { popBack() })
-                        AppRoute.Strategies -> StrategiesScreen(onBack = { popBack() })
+                        AppRoute.Strategies -> StrategiesScreen(
+                            practiceCounts = practiceCounts,
+                            onBack = { popBack() },
+                            onPracticeStrategy = { strategyId ->
+                                navigateTo(AppRoute.StrategyPractice(strategyId))
+                            }
+                        )
+                        is AppRoute.StrategyPractice -> StrategyPracticeScreen(
+                            strategyId = route.strategyId,
+                            settings = settings,
+                            solvedCount = practiceCounts[route.strategyId] ?: 0,
+                            onBack = { popBack() },
+                            onSolved = { sid ->
+                                val updated = practiceCounts.toMutableMap().apply {
+                                    put(sid, (this[sid] ?: 0) + 1)
+                                }
+                                practiceCounts = updated
+                                repo.savePracticeCounts(updated)
+                            },
+                            onCorrectFeedback = { feedback.correct(settings.audioEffect, settings.vibration) },
+                            onErrorFeedback = { feedback.error(settings.audioEffect, settings.vibration) },
+                            onWinFeedback = { feedback.win(settings.audioEffect, settings.vibration) }
+                        )
                         AppRoute.Favorites -> FavoritesScreen(
                             favorites = favorites,
                             onBack = { popBack() },

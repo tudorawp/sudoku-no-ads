@@ -326,6 +326,28 @@ class AppRepository(context: Context) {
         prefs.edit().putString(KEY_FAVORITES, arr.toString()).apply()
     }
 
+    // --- Strategy Practice Counts ---
+
+    fun loadPracticeCounts(): Map<String, Int> {
+        val raw = prefs.getString(KEY_PRACTICE_COUNTS, null) ?: return emptyMap()
+        return runCatching {
+            val o = JSONObject(raw)
+            buildMap {
+                val keys = o.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    put(k, o.optInt(k, 0))
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun savePracticeCounts(counts: Map<String, Int>) {
+        val o = JSONObject()
+        for ((k, v) in counts) o.put(k, v)
+        prefs.edit().putString(KEY_PRACTICE_COUNTS, o.toString()).apply()
+    }
+
     private fun JSONArray.toIntList(): List<Int> = List(length()) { getInt(it) }
 
     companion object {
@@ -338,6 +360,7 @@ class AppRepository(context: Context) {
         private const val KEY_ARROWS_STATS = "arrows_stats_v1"
         private const val KEY_ACTIVE_GAME = "active_game_v1"
         private const val KEY_FAVORITES = "favorites_v1"
+        private const val KEY_PRACTICE_COUNTS = "practice_counts_v1"
 
         fun todayKey(): String {
             val d = LocalDate.now()

@@ -123,10 +123,14 @@ private fun RuleCard(number: String, title: String, body: String) {
     }
 }
 
-/** Complete Strategies screen matching Screenshots 08, 09, 10 (all 17 strategies!) */
+/** Complete Strategies screen matching Screenshots 08, 09, 10 (all 17 strategies with Learn + Practice!) */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StrategiesScreen(onBack: () -> Unit) {
+fun StrategiesScreen(
+    practiceCounts: Map<String, Int>,
+    onBack: () -> Unit,
+    onPracticeStrategy: (String) -> Unit
+) {
     val strings = LocalStrings.current
     var activeLesson by remember { mutableStateOf<StrategyLesson?>(null) }
 
@@ -165,31 +169,62 @@ fun StrategiesScreen(onBack: () -> Unit) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 18.dp),
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (strings.isRo) lesson.titleRo else lesson.titleEn,
-                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { activeLesson = lesson }
-                            ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
-                                    text = strings.learn,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                                    text = if (strings.isRo) lesson.titleRo else lesson.titleEn,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp),
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
+                                val doneCount = practiceCounts[lesson.id] ?: 0
+                                if (doneCount > 0) {
+                                    Text(
+                                        text = "✓ $doneCount",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = Color(0xFF15803D)
+                                    )
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { activeLesson = lesson }
+                                ) {
+                                    Text(
+                                        text = strings.learn,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { onPracticeStrategy(lesson.id) }
+                                ) {
+                                    Text(
+                                        text = strings.practiceBtn,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -429,11 +464,23 @@ fun StrategiesScreen(onBack: () -> Unit) {
                 }
 
                 Button(
-                    onClick = { activeLesson = null },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    onClick = {
+                        val id = lesson.id
+                        activeLesson = null
+                        onPracticeStrategy(id)
+                    },
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) {
-                    Text(strings.gotIt, color = Color.White)
+                    Icon(Icons.Rounded.SportsEsports, contentDescription = null, modifier = Modifier.size(19.dp), tint = Color.White)
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.practiceThisBtn, color = Color.White)
+                }
+                TextButton(
+                    onClick = { activeLesson = null },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(strings.gotIt)
                 }
             }
         }

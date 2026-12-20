@@ -155,7 +155,15 @@ data class AppStrings(
     val legendPattern: String,
     val legendTarget: String,
     val legendEliminate: String,
-    val legendScan: String
+    val legendScan: String,
+    val practiceBtn: String,
+    val practiceThisBtn: String,
+    val practiceNewBoard: String,
+    val practiceHintBtn: String,
+    val practiceTapEliminate: String,
+    val practiceSelectCell: String,
+    val practiceFoundLabel: String,
+    val practiceShowNotes: String
 ) {
     fun difficultyName(d: Difficulty): String = when (d) {
         Difficulty.BEGINNER -> if (isRo) "Începător" else "Beginner"
@@ -324,7 +332,15 @@ private val EnStrings = AppStrings(
     legendPattern = "Pattern",
     legendTarget = "Answer",
     legendEliminate = "Remove",
-    legendScan = "Unit / Scan"
+    legendScan = "Unit / Scan",
+    practiceBtn = "Practice",
+    practiceThisBtn = "Practice this strategy",
+    practiceNewBoard = "New board",
+    practiceHintBtn = "Hint",
+    practiceTapEliminate = "Tap a candidate to eliminate from",
+    practiceSelectCell = "Tap any empty cell to inspect its candidates",
+    practiceFoundLabel = "Eliminated",
+    practiceShowNotes = "Notes"
 )
 
 private val RoStrings = AppStrings(
@@ -476,7 +492,15 @@ private val RoStrings = AppStrings(
     legendPattern = "Tipar",
     legendTarget = "Răspuns",
     legendEliminate = "Se elimină",
-    legendScan = "Grup / Scanare"
+    legendScan = "Grup / Scanare",
+    practiceBtn = "Exersează",
+    practiceThisBtn = "Exersează această tehnică",
+    practiceNewBoard = "Altă tablă",
+    practiceHintBtn = "Indiciu",
+    practiceTapEliminate = "Apasă un candidat ca să îl elimini din",
+    practiceSelectCell = "Apasă o celulă liberă ca să vezi candidații ei",
+    practiceFoundLabel = "Eliminate",
+    practiceShowNotes = "Note"
 )
 
 fun resolveStrings(lang: AppLanguage): AppStrings {
