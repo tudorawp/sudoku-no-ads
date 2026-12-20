@@ -41,7 +41,8 @@ class AppRepository(context: Context) {
                 midGameBoostAnimation = o.optBoolean("midGameBoostAnimation", true),
                 lightningModeDefault = o.optBoolean("lightningModeDefault", false),
                 remainingNumbers = o.optBoolean("remainingNumbers", true),
-                smartHint = o.optBoolean("smartHint", true)
+                smartHint = o.optBoolean("smartHint", true),
+                numberSizeScale = o.optDouble("numberSizeScale", 1.0).toFloat().coerceIn(0.75f, 1.35f)
             )
         }.getOrDefault(AppSettings())
     }
@@ -69,6 +70,7 @@ class AppRepository(context: Context) {
             put("lightningModeDefault", s.lightningModeDefault)
             put("remainingNumbers", s.remainingNumbers)
             put("smartHint", s.smartHint)
+            put("numberSizeScale", s.numberSizeScale.toDouble())
         }
         prefs.edit().putString(KEY_SETTINGS, o.toString()).apply()
     }

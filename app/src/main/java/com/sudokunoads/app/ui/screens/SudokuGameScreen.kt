@@ -42,6 +42,7 @@ import com.sudokunoads.app.engine.SudokuEngine
 import com.sudokunoads.app.model.*
 import com.sudokunoads.app.ui.components.ConfettiOverlay
 import com.sudokunoads.app.ui.components.EditorialSwitch
+import com.sudokunoads.app.ui.components.NumberSizeEditor
 import com.sudokunoads.app.ui.components.SoftCard
 import com.sudokunoads.app.ui.i18n.LocalStrings
 import com.sudokunoads.app.ui.theme.*
@@ -63,6 +64,7 @@ fun SudokuGameScreen(
     onToggleFavorite: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectBoardTheme: (BoardTheme) -> Unit,
+    onSelectNumberSize: (Float) -> Unit,
     onCellTap: (Int) -> Unit,
     onNumberTap: (Int) -> Unit,
     onNumberLongPress: (Int) -> Unit,
@@ -733,7 +735,6 @@ fun SudokuGameScreen(
                                     .background(Color(theme.boardHex))
                                     .clickable {
                                         onSelectBoardTheme(theme)
-                                        showThemeSheet = false
                                     }
                                     .padding(vertical = 14.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
@@ -756,6 +757,17 @@ fun SudokuGameScreen(
                             }
                         }
                     }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+
+                    NumberSizeEditor(
+                        scale = settings.numberSizeScale,
+                        boardTheme = settings.boardTheme,
+                        onScaleChange = onSelectNumberSize
+                    )
                 }
             }
         }
@@ -787,8 +799,9 @@ private fun SudokuGridContent(
     val b = game.boxSize
     val is16 = n == 16
     val sel = game.selectedIndex
-    val digitSp = if (is16) 13.sp else 25.sp
-    val noteSp = if (is16) 4.2.sp else 9.sp
+    val sizeScale = settings.numberSizeScale.coerceIn(0.75f, 1.35f)
+    val digitSp = (if (is16) 12.5f else 24f).let { (it * sizeScale).sp }
+    val noteSp = (if (is16) 4.2f else 9f).let { (it * (0.85f + 0.15f * sizeScale)).sp }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {

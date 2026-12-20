@@ -4,7 +4,18 @@ import com.sudokunoads.app.model.ArrowDir
 import com.sudokunoads.app.model.ArrowLevel
 import com.sudokunoads.app.model.ArrowPath
 import com.sudokunoads.app.model.GridPoint
+import kotlin.math.hypot
 import kotlin.random.Random
+
+/** Continuous 2D point in grid-cell coordinates (cell (x,y) center is (x+0.5, y+0.5)). */
+data class PathPointF(val x: Float, val y: Float)
+
+/** Sliced sub-polyline representing an arrow slithering along its own track like a snake. */
+data class SnakeSlice(
+    val points: List<PathPointF>,
+    val headDirX: Float,
+    val headDirY: Float
+)
 
 /**
  * Algorithmic Arrow Maze ("Arrows GO!") engine:
@@ -15,6 +26,95 @@ import kotlin.random.Random
  *   and a complete acyclic escape ordering (100% solvable).
  */
 object ArrowsEngine {
+
+    /**
+     * Builds the extended trajectory in cell-center coordinates:
+     * `[tail, bend1, ..., head, exitPoint]` where `exitPoint` extends straight forward
+     * in `arrow.dir` by `exitDistance` cells.
+     */
+    fun buildExtendedTrack(arrow: ArrowPath, exitDistance: Float): List<PathPointF> {
+        val pts = ArrayList<PathPointF>(arrow.cells.size + 1)
+        for (c in arrow.cells) {
+            pts.add(PathPointF(c.x + 0.5f, c.y + 0.5f))
+        }
+        val head = arrow.head
+        pts.add(
+            PathPointF(
+                x = head.x + 0.5f + arrow.dir.dx * exitDistance,
+                y = head.y + 0.5f + arrow.dir.dy * exitDistance
+            )
+        )
+        return pts
+    }
+
+    /**
+     * Extracts the exact sub-polyline between arc-length distances `[sTail, sHead]` along `track`.
+     * Preserves every intermediate 90-degree bend so complex winding arrows slither along
+     * their own trajectory like a snake through a pipe.
+     */
+    fun sliceSnakePolyline(
+        track: List<PathPointF>,
+        sTail: Float,
+        sHead: Float
+    ): SnakeSlice {
+        if (track.size < 2) {
+            return SnakeSlice(track, 1f, 0f)
+        }
+        val cum = FloatArray(track.size)
+        for (i in 1 until track.size) {
+            cum[i] = cum[i - 1] + hypot(track[i].x - track[i - 1].x, track[i].y - track[i - 1].y)
+        }
+        val total = cum.last()
+        val a = sTail.coerceIn(0f, total)
+        val b = sHead.coerceIn(a, total)
+
+        fun pointAt(dist: Float): Pair<PathPointF, Int> {
+            if (dist <= 0f) return track.first() to 0
+            if (dist >= total) return track.last() to (track.size - 2)
+            for (i in 1 until track.size) {
+                if (dist <= cum[i]) {
+                    val segLen = (cum[i] - cum[i - 1]).coerceAtLeast(1e-6f)
+                    val frac = (dist - cum[i - 1]) / segLen
+                    return PathPointF(
+                        x = track[i - 1].x + (track[i].x - track[i - 1].x) * frac,
+                        y = track[i - 1].y + (track[i].y - track[i - 1].y) * frac
+                    ) to (i - 1)
+                }
+            }
+            return track.last() to (track.size - 2)
+        }
+
+        val (tailPt, tailSeg) = pointAt(a)
+        val (headPt, headSeg) = pointAt(b)
+
+        val out = ArrayList<PathPointF>(track.size + 2)
+        out.add(tailPt)
+        for (i in (tailSeg + 1)..headSeg) {
+            val v = track[i]
+            val prev = out.last()
+            if (hypot(v.x - prev.x, v.y - prev.y) > 1e-4f) {
+                out.add(v)
+            }
+        }
+        val prev = out.last()
+        if (hypot(headPt.x - prev.x, headPt.y - prev.y) > 1e-4f) {
+            out.add(headPt)
+        } else if (out.size == 1) {
+            out.add(headPt)
+        }
+
+        // Compute tangent direction at head from the active head segment
+        val segStart = track[headSeg]
+        val segEnd = track[headSeg + 1]
+        val dx = segEnd.x - segStart.x
+        val dy = segEnd.y - segStart.y
+        val len = hypot(dx, dy).coerceAtLeast(1e-6f)
+        return SnakeSlice(
+            points = out,
+            headDirX = dx / len,
+            headDirY = dy / len
+        )
+    }
 
     /** Returns the arrow ID blocking `arrowId`, or null if the exit ray is completely clear. */
     fun findBlocker(

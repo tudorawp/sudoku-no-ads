@@ -263,7 +263,9 @@ data class AppSettings(
     val midGameBoostAnimation: Boolean = true,
     val lightningModeDefault: Boolean = false,
     val remainingNumbers: Boolean = true,
-    val smartHint: Boolean = true
+    val smartHint: Boolean = true,
+    /** Multiplier for Sudoku grid digit size (0.75f..1.35f). */
+    val numberSizeScale: Float = 1.0f
 )
 
 data class PlayerProfile(
@@ -325,6 +327,24 @@ data class ArrowsStats(
 
 enum class StrategyTier { BEGINNER, INTERMEDIATE, ADVANCED }
 
+enum class StrategyLegendMode { PLACEMENT, SUBSET, WING, FISH }
+
+data class StrategyStep(
+    val titleEn: String,
+    val titleRo: String,
+    val bodyEn: String,
+    val bodyRo: String,
+    val highlightRows: Set<Int> = emptySet(),
+    val highlightCols: Set<Int> = emptySet(),
+    val highlightBoxes: Set<Int> = emptySet(),
+    val primaryCells: Set<Int> = emptySet(),
+    val secondaryCells: Set<Int> = emptySet(),
+    val connectorPairs: List<Pair<Int, Int>> = emptyList(),
+    val showEliminations: Boolean = false,
+    val showTargetPlacement: Boolean = false,
+    val emphasizeDigit: Int? = null
+)
+
 data class StrategyLesson(
     val id: String,
     val tier: StrategyTier,
@@ -332,15 +352,21 @@ data class StrategyLesson(
     val titleRo: String,
     val summaryEn: String,
     val summaryRo: String,
+    val whyItWorksEn: String = "",
+    val whyItWorksRo: String = "",
     val tipEn: String,
     val tipRo: String,
+    val legendMode: StrategyLegendMode = StrategyLegendMode.PLACEMENT,
+    val focusDigit: Int? = null,
+    val pivotCells: Set<Int> = emptySet(),
     val board: List<Int>, // 81 entries, 0 = empty
     val notes: Map<Int, List<Int>> = emptyMap(),
     val peerCells: Set<Int> = emptySet(),
     val focusCells: Set<Int> = emptySet(),
     val targetCell: Int? = null,
     val targetValue: Int? = null,
-    val eliminateNotes: Map<Int, List<Int>> = emptyMap()
+    val eliminateNotes: Map<Int, List<Int>> = emptyMap(),
+    val steps: List<StrategyStep> = emptyList()
 )
 
 enum class BottomTab { HOME, ARROWS, PERSONAL }

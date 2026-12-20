@@ -524,6 +524,9 @@ private fun SudokuAppRoot() {
                                     onSelectBoardTheme = { bt ->
                                         updateSettings(settings.copy(boardTheme = bt))
                                     },
+                                    onSelectNumberSize = { scale ->
+                                        updateSettings(settings.copy(numberSizeScale = scale.coerceIn(0.75f, 1.35f)))
+                                    },
                                     onCellTap = { idx ->
                                         val g = activeGame ?: return@SudokuGameScreen
                                         if (isPaused || g.isCompleted || g.isFailed) return@SudokuGameScreen

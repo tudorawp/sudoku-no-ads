@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sudokunoads.app.engine.StrategiesCatalog
 import com.sudokunoads.app.model.FavoritePuzzle
+import com.sudokunoads.app.model.StrategyLegendMode
 import com.sudokunoads.app.model.StrategyLesson
 import com.sudokunoads.app.model.StrategyTier
 import com.sudokunoads.app.ui.components.SoftCard
@@ -26,6 +27,8 @@ import com.sudokunoads.app.ui.components.StrategyMiniBoard
 import com.sudokunoads.app.ui.components.TopBackBar
 import com.sudokunoads.app.ui.i18n.LocalStrings
 import com.sudokunoads.app.ui.theme.AccentAmber
+import com.sudokunoads.app.ui.theme.BrandBlue
+import com.sudokunoads.app.ui.theme.SansFont
 import com.sudokunoads.app.ui.theme.SerifFont
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -195,11 +198,16 @@ fun StrategiesScreen(onBack: () -> Unit) {
         }
     }
 
-    // Interactive Strategy Learn Sheet
+    // Interactive Step-by-Step Strategy Learn Sheet
     if (activeLesson != null) {
         val lesson = activeLesson!!
+        var stepIndex by remember(lesson.id) { mutableIntStateOf(if (lesson.steps.isNotEmpty()) lesson.steps.lastIndex else 0) }
+        val activeStep = lesson.steps.getOrNull(stepIndex)
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
         ModalBottomSheet(
             onDismissRequest = { activeLesson = null },
+            sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         ) {
@@ -208,45 +216,218 @@ fun StrategiesScreen(onBack: () -> Unit) {
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 22.dp)
+                    .padding(horizontal = 16.dp)
                     .padding(bottom = 26.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                // Header: Tier pill + Strategy title
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = strings.tierName(lesson.tier),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
                 Text(
                     text = if (strings.isRo) lesson.titleRo else lesson.titleEn,
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
+
+                // Large, crystal-clear interactive 9x9 board with R1..R9 / C1..C9 axes & vector connectors
                 StrategyMiniBoard(
                     lesson = lesson,
+                    step = activeStep,
                     modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .padding(vertical = 4.dp)
+                        .fillMaxWidth()
+                        .widthIn(max = 390.dp)
                 )
-                Text(
-                    text = if (strings.isRo) lesson.summaryRo else lesson.summaryEn,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = SerifFont, fontSize = 15.sp, lineHeight = 22.sp),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+
+                // Compact color legend pills matching active strategy mode
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+                ) {
+                    when (lesson.legendMode) {
+                        StrategyLegendMode.PLACEMENT -> {
+                            LegendPill(Color(0xFF1D5EE0), strings.legendScan)
+                            LegendPill(Color(0xFF15803D), strings.legendTarget)
+                        }
+                        StrategyLegendMode.SUBSET -> {
+                            LegendPill(Color(0xFF1D5EE0), strings.legendPattern)
+                            LegendPill(Color(0xFFDC2626), strings.legendEliminate)
+                        }
+                        StrategyLegendMode.WING -> {
+                            LegendPill(Color(0xFF7C3AED), strings.legendPivot)
+                            LegendPill(Color(0xFFD97706), strings.legendWing)
+                            LegendPill(Color(0xFFDC2626), strings.legendEliminate)
+                        }
+                        StrategyLegendMode.FISH -> {
+                            LegendPill(Color(0xFF1D5EE0), strings.legendPattern)
+                            LegendPill(Color(0xFF0F766E), strings.legendScan)
+                            LegendPill(Color(0xFFDC2626), strings.legendEliminate)
+                        }
+                    }
+                }
+
+                // Interactive step tabs + step explanation card
+                if (lesson.steps.isNotEmpty() && activeStep != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        lesson.steps.forEachIndexed { i, _ ->
+                            val selected = stepIndex == i
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { stepIndex = i },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Text(
+                                    text = "${strings.stepPrefix} ${i + 1}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(vertical = 8.dp)
+                                        .fillMaxWidth(),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+
+                    // Active step description card
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.background,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = if (strings.isRo) activeStep.titleRo else activeStep.titleEn,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp
+                                ),
+                                color = BrandBlue
+                            )
+                            Text(
+                                text = if (strings.isRo) activeStep.bodyRo else activeStep.bodyEn,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = SansFont,
+                                    fontSize = 14.5.sp,
+                                    lineHeight = 21.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                TextButton(
+                                    onClick = { if (stepIndex > 0) stepIndex-- },
+                                    enabled = stepIndex > 0
+                                ) {
+                                    Text("← ${strings.prevBtn}")
+                                }
+                                TextButton(
+                                    onClick = { if (stepIndex < lesson.steps.lastIndex) stepIndex++ },
+                                    enabled = stepIndex < lesson.steps.lastIndex
+                                ) {
+                                    Text("${strings.nextBtn} →")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Crystal-clear "Why this works" proof card!
+                val whyText = if (strings.isRo) lesson.whyItWorksRo else lesson.whyItWorksEn
+                if (whyText.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFFECFDF3),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Psychology,
+                                    contentDescription = null,
+                                    tint = Color(0xFF15803D),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Text(
+                                    text = strings.whyItWorksTitle,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp
+                                    ),
+                                    color = Color(0xFF15803D)
+                                )
+                            }
+                            Text(
+                                text = whyText,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = SansFont,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.5.sp
+                                ),
+                                color = Color(0xFF14532D)
+                            )
+                        }
+                    }
+                }
+
+                // Quick tip pill
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.Top,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        Text(
-                            text = if (strings.isRo) lesson.tipRo else lesson.tipEn,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
+                        Icon(
+                            Icons.Rounded.Lightbulb,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp).padding(top = 1.dp)
                         )
+                        Column {
+                            Text(
+                                text = strings.quickTipTitle,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = if (strings.isRo) lesson.tipRo else lesson.tipEn,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
+
                 Button(
                     onClick = { activeLesson = null },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -255,6 +436,34 @@ fun StrategiesScreen(onBack: () -> Unit) {
                     Text(strings.gotIt, color = Color.White)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LegendPill(color: Color, label: String) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = color.copy(alpha = 0.12f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .background(color, RoundedCornerShape(50))
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = color
+            )
         }
     }
 }

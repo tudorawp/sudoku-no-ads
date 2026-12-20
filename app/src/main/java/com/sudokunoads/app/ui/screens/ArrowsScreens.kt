@@ -1,6 +1,8 @@
 package com.sudokunoads.app.ui.screens
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -21,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -200,11 +203,9 @@ fun ArrowsGameScreen(
 
     val level: ArrowLevel = remember(levelNumber) { ArrowsEngine.getLevel(levelNumber) }
     var remainingIds by remember(levelNumber) { mutableStateOf(level.arrows.map { it.id }.toSet()) }
-    var exitingArrow by remember(levelNumber) { mutableStateOf<Int?>(null) }
-    val exitProgress = remember(levelNumber) { Animatable(0f) }
-
-    var blockedArrow by remember(levelNumber) { mutableStateOf<Int?>(null) }
-    val bounceProgress = remember(levelNumber) { Animatable(0f) }
+    // Concurrent snake-slither exit animations (maps arrowId -> Animatable progress 0f..1f)
+    val exitingAnims = remember(levelNumber) { mutableStateMapOf<Int, Animatable<Float, AnimationVector1D>>() }
+    val blockedAnims = remember(levelNumber) { mutableStateMapOf<Int, Animatable<Float, AnimationVector1D>>() }
 
     var hintedArrowId by remember(levelNumber) { mutableStateOf<Int?>(null) }
     var lives by remember(levelNumber) { mutableIntStateOf(3) }
@@ -223,6 +224,7 @@ fun ArrowsGameScreen(
     val escapeGreen = AccentGreen
     val blockRed = AccentRed
     val hintBlue = MaterialTheme.colorScheme.primary
+    val slitherEasing = remember { CubicBezierEasing(0.32f, 0.0f, 0.62f, 1.0f) }
 
     // Elapsed timer
     LaunchedEffect(levelNumber, isWon, isLost) {
@@ -242,8 +244,8 @@ fun ArrowsGameScreen(
 
     fun resetLevel() {
         remainingIds = level.arrows.map { it.id }.toSet()
-        exitingArrow = null
-        blockedArrow = null
+        exitingAnims.clear()
+        blockedAnims.clear()
         hintedArrowId = null
         lives = 3
         mistakes = 0
@@ -256,37 +258,48 @@ fun ArrowsGameScreen(
     }
 
     fun handleArrowTap(arrow: ArrowPath) {
-        if (isWon || isLost || exitingArrow != null) return
+        if (isWon || isLost || arrow.id !in remainingIds) return
         val blocker = ArrowsEngine.findBlocker(level, arrow.id, remainingIds)
         if (blocker == null) {
             hintedArrowId = null
-            exitingArrow = arrow.id
+            // Logically free immediately so the player can chain taps fluently!
+            val updated = remainingIds - arrow.id
+            remainingIds = updated
+            val anim = Animatable(0f)
+            exitingAnims[arrow.id] = anim
             onEscapeFeedback()
+
+            val bodyLen = (arrow.cells.size - 1).toFloat()
+            val exitDist = maxOf(level.cols, level.rows).toFloat() + 3f
+            val totalTravel = bodyLen + exitDist
+            // ~15 cells/second so short arrows stay crisp and long snakes unwind gracefully!
+            val durationMs = (totalTravel * 52f).toInt().coerceIn(520, 1250)
+
+            val allCleared = updated.isEmpty()
+            if (allCleared) {
+                onWinFeedback()
+            }
             scope.launch {
-                exitProgress.snapTo(0f)
-                exitProgress.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
-                val updated = remainingIds - arrow.id
-                remainingIds = updated
-                exitingArrow = null
-                if (updated.isEmpty()) {
+                anim.animateTo(1f, tween(durationMs, easing = slitherEasing))
+                exitingAnims.remove(arrow.id)
+                if (allCleared && !isWon) {
                     isWon = true
                     confettiTrigger++
-                    onWinFeedback()
                     onLevelCompleted(levelNumber, mistakes == 0, elapsedSeconds)
                 }
             }
         } else {
-            blockedArrow = arrow.id
+            if (arrow.id in blockedAnims) return
             mistakes++
             lives = (lives - 1).coerceAtLeast(0)
             statusToast = strings.arrowsBlocked
             onBlockedFeedback()
+            val anim = Animatable(0f)
+            blockedAnims[arrow.id] = anim
             scope.launch {
-                bounceProgress.snapTo(0f)
-                bounceProgress.animateTo(1f, tween(130))
-                bounceProgress.animateTo(0f, tween(220))
-                delay(180)
-                blockedArrow = null
+                anim.animateTo(1f, tween(135, easing = FastOutSlowInEasing))
+                anim.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
+                blockedAnims.remove(arrow.id)
                 if (lives <= 0) isLost = true
             }
         }
@@ -328,7 +341,8 @@ fun ArrowsGameScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .pointerInput(levelNumber, remainingIds, exitingArrow, isWon, isLost) {
+                    .clipToBounds()
+                    .pointerInput(levelNumber, remainingIds, isWon, isLost) {
                         detectTransformGestures { _, gesturePan, gestureZoom, _ ->
                             if (level.cols >= 7 || scale > 1.02f) {
                                 val newScale = (scale * gestureZoom).coerceIn(1f, 2.5f)
@@ -343,7 +357,7 @@ fun ArrowsGameScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 32.dp, vertical = 20.dp)
-                        .pointerInput(levelNumber, remainingIds, exitingArrow, isWon, isLost, scale, pan) {
+                        .pointerInput(levelNumber, remainingIds, isWon, isLost, scale, pan) {
                             detectTapGestures { tapOffset ->
                                 val w = size.width.toFloat()
                                 val h = size.height.toFloat()
@@ -385,20 +399,44 @@ fun ArrowsGameScreen(
                         }
                     }
 
-                    for (arrow in level.arrows) {
-                        if (arrow.id !in remainingIds) continue
-                        val isExiting = exitingArrow == arrow.id
-                        val isBlocked = blockedArrow == arrow.id
-                        val isHinted = hintedArrowId == arrow.id
+                    val exitDistCells = maxOf(level.cols, level.rows).toFloat() + 3f
 
-                        val shiftDist = when {
-                            isExiting -> exitProgress.value * (maxOf(w, h) * 0.85f)
-                            isBlocked -> bounceProgress.value * cell * 0.36f
-                            else -> 0f
+                    for (arrow in level.arrows) {
+                        val exitAnim = exitingAnims[arrow.id]
+                        val blockedAnim = blockedAnims[arrow.id]
+                        val isVisible = arrow.id in remainingIds || exitAnim != null
+                        if (!isVisible) continue
+
+                        val isExiting = exitAnim != null
+                        val isBlocked = blockedAnim != null
+                        val isHinted = hintedArrowId == arrow.id && !isExiting
+
+                        val bodyLen = (arrow.cells.size - 1).toFloat()
+                        val track = ArrowsEngine.buildExtendedTrack(arrow, exitDistCells)
+
+                        // Compute snake arc-length window [sTail, sHead] along the arrow's own bends!
+                        val sTail: Float
+                        val sHead: Float
+                        val alpha: Float
+                        if (isExiting) {
+                            val p = exitAnim.value
+                            val travel = p * (bodyLen + exitDistCells)
+                            sTail = travel
+                            sHead = travel + bodyLen
+                            alpha = if (p > 0.80f) ((1f - p) / 0.20f).coerceIn(0f, 1f) else 1f
+                        } else if (isBlocked) {
+                            val nudge = blockedAnim.value * 0.36f
+                            sTail = nudge
+                            sHead = bodyLen + nudge
+                            alpha = 1f
+                        } else {
+                            sTail = 0f
+                            sHead = bodyLen
+                            alpha = 1f
                         }
-                        val shiftX = arrow.dir.dx * shiftDist
-                        val shiftY = arrow.dir.dy * shiftDist
-                        val alpha = if (isExiting) (1f - exitProgress.value * 0.85f).coerceIn(0f, 1f) else 1f
+
+                        val slice = ArrowsEngine.sliceSnakePolyline(track, sTail, sHead)
+                        if (slice.points.size < 2) continue
 
                         val color = when {
                             isExiting -> escapeGreen.copy(alpha = alpha)
@@ -407,24 +445,21 @@ fun ArrowsGameScreen(
                             else -> strokeColor
                         }
 
-                        // Build polyline coordinates with subtle margin so tip sits nicely inside cell
-                        val pts = arrow.cells.map { p ->
-                            Offset(
-                                x = originX + (p.x + 0.5f) * cell + shiftX,
-                                y = originY + (p.y + 0.5f) * cell + shiftY
-                            )
+                        val screenPts = slice.points.map { p ->
+                            Offset(originX + p.x * cell, originY + p.y * cell)
                         }
+                        val dx = slice.headDirX
+                        val dy = slice.headDirY
+                        val lastPt = screenPts.last()
+                        val tip = Offset(lastPt.x + dx * headLen * 0.25f, lastPt.y + dy * headLen * 0.25f)
+                        val shaftStop = Offset(tip.x - dx * headLen * 0.65f, tip.y - dy * headLen * 0.65f)
+
                         val path = Path().apply {
-                            moveTo(pts.first().x, pts.first().y)
-                            for (i in 1 until pts.size - 1) {
-                                lineTo(pts[i].x, pts[i].y)
+                            moveTo(screenPts.first().x, screenPts.first().y)
+                            for (i in 1 until screenPts.size - 1) {
+                                lineTo(screenPts[i].x, screenPts[i].y)
                             }
-                            val tip = pts.last()
-                            val shaftEnd = Offset(
-                                tip.x - arrow.dir.dx * headLen * 0.45f,
-                                tip.y - arrow.dir.dy * headLen * 0.45f
-                            )
-                            lineTo(shaftEnd.x, shaftEnd.y)
+                            lineTo(shaftStop.x, shaftStop.y)
                         }
                         drawPath(
                             path = path,
@@ -436,13 +471,7 @@ fun ArrowsGameScreen(
                             )
                         )
 
-                        // Sharp triangular arrowhead matching screenshot 11!
-                        val tip = Offset(
-                            pts.last().x + arrow.dir.dx * headLen * 0.25f,
-                            pts.last().y + arrow.dir.dy * headLen * 0.25f
-                        )
-                        val dx = arrow.dir.dx.toFloat()
-                        val dy = arrow.dir.dy.toFloat()
+                        // Dynamic arrowhead aligned to the snake's leading segment
                         val headPath = Path().apply {
                             moveTo(tip.x, tip.y)
                             lineTo(
@@ -457,7 +486,7 @@ fun ArrowsGameScreen(
                         }
                         drawPath(path = headPath, color = color)
 
-                        // Gentle exit ray dashed guide when hinted!
+                        // Gentle exit ray guide when hinted!
                         if (isHinted) {
                             drawLine(
                                 color = hintBlue.copy(alpha = 0.28f),

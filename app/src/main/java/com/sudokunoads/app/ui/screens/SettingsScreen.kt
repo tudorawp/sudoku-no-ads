@@ -26,6 +26,7 @@ import com.sudokunoads.app.model.AppLanguage
 import com.sudokunoads.app.model.AppSettings
 import com.sudokunoads.app.model.ThemeMode
 import com.sudokunoads.app.ui.components.EditorialSwitch
+import com.sudokunoads.app.ui.components.NumberSizeEditor
 import com.sudokunoads.app.ui.components.SoftCard
 import com.sudokunoads.app.ui.components.TopBackBar
 import com.sudokunoads.app.ui.i18n.LocalStrings
@@ -47,6 +48,7 @@ fun SettingsScreen(
 
     var showLangDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showSizeDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -92,6 +94,14 @@ fun SettingsScreen(
                 }
                 SettingsNavRow(Icons.Rounded.Contrast, strings.darkMode, trailingText = themeValue) {
                     showThemeDialog = true
+                }
+                SettingsDivider()
+                SettingsNavRow(
+                    Icons.Rounded.FormatSize,
+                    strings.numberSize,
+                    trailingText = "${(settings.numberSizeScale * 100f).toInt()}%"
+                ) {
+                    showSizeDialog = true
                 }
                 SettingsDivider()
                 SettingsToggleRow(Icons.AutoMirrored.Rounded.VolumeUp, strings.audioEffect, null, settings.audioEffect) {
@@ -222,6 +232,31 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showLangDialog = false }) { Text(strings.cancel) }
+            }
+        )
+    }
+
+    if (showSizeDialog) {
+        AlertDialog(
+            onDismissRequest = { showSizeDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(strings.numberSize, style = MaterialTheme.typography.titleLarge) },
+            text = {
+                NumberSizeEditor(
+                    scale = settings.numberSizeScale,
+                    boardTheme = settings.boardTheme,
+                    onScaleChange = { newScale ->
+                        onUpdateSettings(settings.copy(numberSizeScale = newScale))
+                    }
+                )
+            },
+            confirmButton = {
+                Button(onClick = { showSizeDialog = false }) { Text(strings.gotIt, color = androidx.compose.ui.graphics.Color.White) }
+            },
+            dismissButton = {
+                TextButton(onClick = { onUpdateSettings(settings.copy(numberSizeScale = 1.0f)) }) {
+                    Text(strings.resetDefault)
+                }
             }
         )
     }

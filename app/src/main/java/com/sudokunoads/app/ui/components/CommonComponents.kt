@@ -35,12 +35,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sudokunoads.app.model.BoardTheme
 import com.sudokunoads.app.model.BottomTab
 import com.sudokunoads.app.model.StrategyLesson
+import com.sudokunoads.app.model.StrategyStep
 import com.sudokunoads.app.ui.i18n.LocalStrings
 import com.sudokunoads.app.ui.theme.*
 import kotlin.math.cos
@@ -518,101 +521,361 @@ fun PlayerAvatar(index: Int, name: String, size: Dp = 64.dp, onClick: (() -> Uni
     }
 }
 
-/** Interactive 9x9 mini-board visual used in Strategies Learn sheets & Basic Rules. */
+/** Reusable live preview + slider + quick presets for Sudoku grid digit size. */
+@Composable
+fun NumberSizeEditor(
+    scale: Float,
+    boardTheme: BoardTheme,
+    onScaleChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    val pct = (scale * 100f).toInt()
+    val previewDigitSp = (24f * scale).sp
+    val previewNoteSp = (9f * (0.85f + 0.15f * scale)).sp
+    val boardBg = Color(boardTheme.boardHex)
+    val lineColor = Color(boardTheme.gridLineHex)
+    val givenColor = Color(boardTheme.givenTextHex)
+    val userColor = Color(boardTheme.userTextHex)
+    val noteColor = Color(boardTheme.noteTextHex)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = strings.numberSize,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    text = "$pct%",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                )
+            }
+        }
+
+        // Crisp 3-cell live preview row showing given digit, user digit, and notes
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(boardBg)
+                .border(1.5.dp, Color(boardTheme.boxLineHex), RoundedCornerShape(10.dp)),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.weight(1f).fillMaxHeight().border(0.5.dp, lineColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("5", fontFamily = SerifFont, fontSize = previewDigitSp, color = givenColor)
+            }
+            Box(
+                modifier = Modifier.weight(1f).fillMaxHeight().background(Color(boardTheme.selectedHex)).border(0.5.dp, lineColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("8", fontFamily = SerifFont, fontSize = previewDigitSp, fontWeight = FontWeight.SemiBold, color = userColor)
+            }
+            Box(
+                modifier = Modifier.weight(1f).fillMaxHeight().border(0.5.dp, lineColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("2  4  7", fontFamily = SansFont, fontSize = previewNoteSp, color = noteColor)
+            }
+        }
+
+        Slider(
+            value = scale,
+            onValueChange = { raw ->
+                val snapped = (kotlin.math.round(raw * 20f) / 20f).coerceIn(0.75f, 1.35f)
+                onScaleChange(snapped)
+            },
+            valueRange = 0.75f..1.35f,
+            steps = 11
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val presets = listOf(0.85f to "S", 1.0f to "M", 1.15f to "L", 1.30f to "XL")
+            presets.forEach { (presetScale, label) ->
+                val active = kotlin.math.abs(scale - presetScale) < 0.03f
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onScaleChange(presetScale) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 7.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * High-readability interactive 9x9 strategy board with R1..R9 / C1..C9 axes,
+ * translucent row/col/box scan bands, vector connector lines between pivot/wings or fish loops,
+ * bold enlarged candidate pills, and step-aware highlighting.
+ */
 @Composable
 fun StrategyMiniBoard(
     lesson: StrategyLesson,
+    step: StrategyStep? = null,
     modifier: Modifier = Modifier
 ) {
-    val lineColor = Color(0xFFCFD6E2)
-    val boxColor = Color(0xFF3D4754)
-    val bgPeer = Color(0xFFEAF1FF)
-    val bgFocus = Color(0xFFFFF0C7)
-    val bgTarget = Color(0xFFBDD4FF)
-    val bgElim = Color(0xFFFEE4E2)
+    val lineColor = Color(0xFFD5DCE6)
+    val boxColor = Color(0xFF333D4B)
+    val pivotPurple = Color(0xFF7C3AED)
+    val patternBlue = Color(0xFF1D5EE0)
+    val targetGreen = Color(0xFF15803D)
+    val elimRed = Color(0xFFDC2626)
 
-    Box(
-        modifier = modifier
-            .aspectRatio(1f)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color.White)
-            .border(2.dp, boxColor, RoundedCornerShape(8.dp))
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            for (r in 0 until 9) {
-                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    for (c in 0 until 9) {
-                        val idx = r * 9 + c
-                        val value = lesson.board[idx]
-                        val cellNotes = lesson.notes[idx]
-                        val elimList = lesson.eliminateNotes[idx].orEmpty()
-                        val isTarget = lesson.targetCell == idx
-                        val isFocus = idx in lesson.focusCells
-                        val isElim = elimList.isNotEmpty()
-                        val isPeer = idx in lesson.peerCells
+    val rowBandColor = Color(0x221D5EE0)
+    val colBandColor = Color(0x200F9F8F)
+    val boxBandColor = Color(0x22F09D2B)
 
-                        val cellBg = when {
-                            isTarget -> bgTarget
-                            isFocus -> bgFocus
-                            isElim -> bgElim
-                            isPeer -> bgPeer
-                            else -> Color.White
-                        }
+    val activeRows = step?.highlightRows ?: emptySet()
+    val activeCols = step?.highlightCols ?: emptySet()
+    val activeBoxes = step?.highlightBoxes ?: emptySet()
+    val primaryCells = step?.primaryCells ?: lesson.pivotCells.ifEmpty { lesson.focusCells }
+    val secondaryCells = step?.secondaryCells ?: if (lesson.pivotCells.isNotEmpty()) lesson.focusCells - lesson.pivotCells else emptySet()
+    val showElim = step?.showEliminations ?: true
+    val showTarget = step?.showTargetPlacement ?: true
+    val focusDigit = step?.emphasizeDigit ?: lesson.focusDigit
+    val connectors = step?.connectorPairs ?: emptyList()
 
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .background(cellBg)
-                                .border(
-                                    width = 0.5.dp,
-                                    color = lineColor
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            when {
-                                isTarget && lesson.targetValue != null -> {
-                                    Text(
-                                        text = lesson.targetValue.toString(),
-                                        color = BrandBlue,
-                                        fontFamily = SerifFont,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp
-                                    )
+    val axisColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Column(modifier = modifier) {
+        // Column headers C1..C9
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, bottom = 3.dp)
+        ) {
+            for (c in 0 until 9) {
+                val active = c in activeCols
+                Text(
+                    text = "C${c + 1}",
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                    fontSize = 9.5.sp,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    color = if (active) Color(0xFF0F766E) else axisColor.copy(alpha = 0.72f)
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Row headers R1..R9
+            Column(
+                modifier = Modifier
+                    .width(18.dp)
+                    .aspectRatio(1f / 9f),
+                verticalArrangement = Arrangement.SpaceEvenly
+            ) {
+                for (r in 0 until 9) {
+                    val active = r in activeRows
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "R${r + 1}",
+                            fontSize = 8.5.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) patternBlue else axisColor.copy(alpha = 0.72f)
+                        )
+                    }
+                }
+            }
+
+            // Main 9x9 board
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White)
+                    .border(2.dp, boxColor, RoundedCornerShape(8.dp))
+            ) {
+                // Layer 1: Cells + values / readable candidate badges
+                Column(modifier = Modifier.fillMaxSize()) {
+                    for (r in 0 until 9) {
+                        val boxRow = r / 3
+                        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            for (c in 0 until 9) {
+                                val idx = r * 9 + c
+                                val boxIdx = boxRow * 3 + (c / 3)
+                                val value = lesson.board[idx]
+                                val cellNotes = lesson.notes[idx]
+                                val elimList = if (showElim) lesson.eliminateNotes[idx].orEmpty() else emptyList()
+
+                                val isTarget = showTarget && lesson.targetCell == idx
+                                val isPivot = idx in lesson.pivotCells && (step == null || idx in primaryCells || idx in secondaryCells)
+                                val isPrimary = idx in primaryCells
+                                val isSecondary = idx in secondaryCells
+                                val isElimCell = elimList.isNotEmpty()
+                                val inRow = r in activeRows
+                                val inCol = c in activeCols
+                                val inBox = boxIdx in activeBoxes
+                                val isFallbackPeer = step == null && idx in lesson.peerCells
+
+                                val cellBg = when {
+                                    isTarget -> Color(0xFFDCFCE7)
+                                    isElimCell -> Color(0xFFFEE2E2)
+                                    isPivot && isPrimary -> Color(0xFFEDE9FE)
+                                    isPrimary -> Color(0xFFDBEAFE)
+                                    isSecondary -> Color(0xFFFEF3C7)
+                                    inRow && inCol -> Color(0xFFCDEEE9)
+                                    inRow -> rowBandColor
+                                    inCol -> colBandColor
+                                    inBox -> boxBandColor
+                                    isFallbackPeer -> Color(0xFFF0F5FF)
+                                    else -> Color.White
                                 }
-                                value != 0 -> {
-                                    Text(
-                                        text = value.toString(),
-                                        color = if (isFocus) BrandBlue else Color(0xFF222933),
-                                        fontFamily = SerifFont,
-                                        fontWeight = if (isFocus) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 15.sp
-                                    )
+
+                                val cellBorderColor = when {
+                                    isTarget -> targetGreen
+                                    isElimCell -> elimRed
+                                    isPivot && isPrimary -> pivotPurple
+                                    isPrimary -> patternBlue
+                                    isSecondary -> Color(0xFFD97706)
+                                    else -> lineColor
                                 }
-                                !cellNotes.isNullOrEmpty() -> {
-                                    Column(modifier = Modifier.fillMaxSize().padding(1.dp)) {
-                                        for (nr in 0 until 3) {
-                                            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                                for (nc in 0 until 3) {
-                                                    val d = nr * 3 + nc + 1
-                                                    val present = d in cellNotes
-                                                    val elim = d in elimList
-                                                    Box(
-                                                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        if (present) {
-                                                            Text(
-                                                                text = d.toString(),
-                                                                fontSize = 7.5.sp,
-                                                                fontWeight = if (elim || isFocus) FontWeight.Bold else FontWeight.Medium,
-                                                                color = when {
-                                                                    elim -> AccentRed
-                                                                    isFocus -> BrandBlue
-                                                                    else -> Color(0xFF5D6775)
-                                                                },
-                                                                textAlign = TextAlign.Center
+                                val cellBorderWidth = if (isTarget || isElimCell || isPrimary || isSecondary) 1.6.dp else 0.5.dp
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .background(cellBg)
+                                        .border(cellBorderWidth, cellBorderColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    when {
+                                        isTarget && lesson.targetValue != null -> {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize(0.76f)
+                                                    .background(targetGreen, CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = lesson.targetValue.toString(),
+                                                    color = Color.White,
+                                                    fontFamily = SerifFont,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 15.sp
+                                                )
+                                            }
+                                        }
+                                        value != 0 -> {
+                                            Text(
+                                                text = value.toString(),
+                                                color = if (isPrimary || isSecondary) patternBlue else Color(0xFF1F2937),
+                                                fontFamily = SerifFont,
+                                                fontWeight = if (isPrimary || isSecondary) FontWeight.Bold else FontWeight.Medium,
+                                                fontSize = 16.sp
+                                            )
+                                        }
+                                        !cellNotes.isNullOrEmpty() -> {
+                                            val isFocusedCell = isPrimary || isSecondary || isElimCell
+                                            // If cell has <= 4 notes, show them LARGE & crystal clear in compact grid/row!
+                                            if (cellNotes.size <= 2) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                                                ) {
+                                                    cellNotes.forEach { d ->
+                                                        val elim = d in elimList
+                                                        val isKey = focusDigit == d && isFocusedCell
+                                                        CandidateChip(
+                                                            digit = d,
+                                                            isElim = elim,
+                                                            isKey = isKey,
+                                                            keyColor = if (isPivot && isPrimary) pivotPurple else if (isSecondary) Color(0xFFD97706) else patternBlue,
+                                                            fontSizeSp = if (isFocusedCell) 11f else 9.5f
+                                                        )
+                                                    }
+                                                }
+                                            } else if (cellNotes.size <= 4) {
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.Center
+                                                ) {
+                                                    val top = cellNotes.take(2)
+                                                    val bot = cellNotes.drop(2)
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                        top.forEach { d ->
+                                                            CandidateChip(
+                                                                digit = d,
+                                                                isElim = d in elimList,
+                                                                isKey = focusDigit == d && isFocusedCell,
+                                                                keyColor = if (isPivot && isPrimary) pivotPurple else if (isSecondary) Color(0xFFD97706) else patternBlue,
+                                                                fontSizeSp = 9.2f
                                                             )
+                                                        }
+                                                    }
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                                                        bot.forEach { d ->
+                                                            CandidateChip(
+                                                                digit = d,
+                                                                isElim = d in elimList,
+                                                                isKey = focusDigit == d && isFocusedCell,
+                                                                keyColor = if (isPivot && isPrimary) pivotPurple else if (isSecondary) Color(0xFFD97706) else patternBlue,
+                                                                fontSizeSp = 9.2f
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                Column(modifier = Modifier.fillMaxSize().padding(1.dp)) {
+                                                    for (nr in 0 until 3) {
+                                                        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                                            for (nc in 0 until 3) {
+                                                                val d = nr * 3 + nc + 1
+                                                                val present = d in cellNotes
+                                                                Box(
+                                                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                                                    contentAlignment = Alignment.Center
+                                                                ) {
+                                                                    if (present) {
+                                                                        CandidateChip(
+                                                                            digit = d,
+                                                                            isElim = d in elimList,
+                                                                            isKey = focusDigit == d && isFocusedCell,
+                                                                            keyColor = patternBlue,
+                                                                            fontSizeSp = 8f
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -624,16 +887,88 @@ fun StrategyMiniBoard(
                         }
                     }
                 }
+
+                // Layer 2: Crisp 3x3 subgrid lines + optional vector connector lines (Pivot->Wings / Fish loops)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val stepX = size.width / 3f
+                    val stepY = size.height / 3f
+                    val cw = size.width / 9f
+                    val ch = size.height / 9f
+                    for (i in 1..2) {
+                        drawLine(boxColor, Offset(stepX * i, 0f), Offset(stepX * i, size.height), strokeWidth = 4f)
+                        drawLine(boxColor, Offset(0f, stepY * i), Offset(size.width, stepY * i), strokeWidth = 4f)
+                    }
+                    // Draw relationship connectors (subtle, sharp lines connecting key cells)
+                    for ((a, b) in connectors) {
+                        val ax = (a % 9 + 0.5f) * cw
+                        val ay = (a / 9 + 0.5f) * ch
+                        val bx = (b % 9 + 0.5f) * cw
+                        val by = (b / 9 + 0.5f) * ch
+                        val lineCol = if (a in lesson.pivotCells || b in lesson.pivotCells) pivotPurple else patternBlue
+                        drawLine(
+                            color = lineCol.copy(alpha = 0.52f),
+                            start = Offset(ax, ay),
+                            end = Offset(bx, by),
+                            strokeWidth = 4.5f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
             }
         }
-        // Crisp 3x3 subgrid lines overlay
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val stepX = size.width / 3f
-            val stepY = size.height / 3f
-            for (i in 1..2) {
-                drawLine(boxColor, Offset(stepX * i, 0f), Offset(stepX * i, size.height), strokeWidth = 3.5f)
-                drawLine(boxColor, Offset(0f, stepY * i), Offset(size.width, stepY * i), strokeWidth = 3.5f)
+    }
+}
+
+@Composable
+private fun CandidateChip(
+    digit: Int,
+    isElim: Boolean,
+    isKey: Boolean,
+    keyColor: Color,
+    fontSizeSp: Float
+) {
+    when {
+        isElim -> {
+            Box(
+                modifier = Modifier
+                    .background(Color(0xFFDC2626), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 2.dp, vertical = 0.5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = digit.toString(),
+                    fontSize = fontSizeSp.sp,
+                    lineHeight = fontSizeSp.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    textDecoration = TextDecoration.LineThrough
+                )
             }
+        }
+        isKey -> {
+            Box(
+                modifier = Modifier
+                    .background(keyColor.copy(alpha = 0.18f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 2.dp, vertical = 0.5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = digit.toString(),
+                    fontSize = fontSizeSp.sp,
+                    lineHeight = fontSizeSp.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = keyColor
+                )
+            }
+        }
+        else -> {
+            Text(
+                text = digit.toString(),
+                fontSize = (fontSizeSp - 0.5f).coerceAtLeast(7f).sp,
+                lineHeight = fontSizeSp.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF4B5563)
+            )
         }
     }
 }

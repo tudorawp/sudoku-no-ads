@@ -141,7 +141,21 @@ data class AppStrings(
     val lightningOff: String,
     val fastModeNote: String,
     val hexModeNote: String,
-    val zeroAdsDesc: String
+    val zeroAdsDesc: String,
+    val numberSize: String,
+    val numberSizeDesc: String,
+    val resetDefault: String,
+    val whyItWorksTitle: String,
+    val quickTipTitle: String,
+    val stepPrefix: String,
+    val prevBtn: String,
+    val nextBtn: String,
+    val legendPivot: String,
+    val legendWing: String,
+    val legendPattern: String,
+    val legendTarget: String,
+    val legendEliminate: String,
+    val legendScan: String
 ) {
     fun difficultyName(d: Difficulty): String = when (d) {
         Difficulty.BEGINNER -> if (isRo) "Începător" else "Beginner"
@@ -296,7 +310,21 @@ private val EnStrings = AppStrings(
     lightningOff = "Lightning Mode OFF",
     fastModeNote = "Quick 9×9 blitz",
     hexModeNote = "1–9 & A–G",
-    zeroAdsDesc = "Built strictly for distraction-free offline play: zero ads, zero events, zero tournaments, zero tracking, and no INTERNET permission."
+    zeroAdsDesc = "Built strictly for distraction-free offline play: zero ads, zero events, zero tournaments, zero tracking, and no INTERNET permission.",
+    numberSize = "Number Size",
+    numberSizeDesc = "Adjust digit size on the Sudoku board",
+    resetDefault = "Reset",
+    whyItWorksTitle = "Why this works",
+    quickTipTitle = "Quick tip",
+    stepPrefix = "Step",
+    prevBtn = "Previous",
+    nextBtn = "Next",
+    legendPivot = "Pivot",
+    legendWing = "Wings",
+    legendPattern = "Pattern",
+    legendTarget = "Answer",
+    legendEliminate = "Remove",
+    legendScan = "Unit / Scan"
 )
 
 private val RoStrings = AppStrings(
@@ -434,7 +462,21 @@ private val RoStrings = AppStrings(
     lightningOff = "Mod Fulger OPRIT",
     fastModeNote = "Blitz rapid 9×9",
     hexModeNote = "1–9 și A–G",
-    zeroAdsDesc = "Aplicație creată strict pentru joc offline fără distrageri: fără reclame, fără evenimente, fără turnee, fără tracking și fără permisiune de INTERNET."
+    zeroAdsDesc = "Aplicație creată strict pentru joc offline fără distrageri: fără reclame, fără evenimente, fără turnee, fără tracking și fără permisiune de INTERNET.",
+    numberSize = "Mărimea numerelor",
+    numberSizeDesc = "Ajustează dimensiunea cifrelor de pe tabla Sudoku",
+    resetDefault = "Implicit",
+    whyItWorksTitle = "De ce funcționează",
+    quickTipTitle = "Sfat rapid",
+    stepPrefix = "Pas",
+    prevBtn = "Înapoi",
+    nextBtn = "Următorul",
+    legendPivot = "Pivot",
+    legendWing = "Aripi",
+    legendPattern = "Tipar",
+    legendTarget = "Răspuns",
+    legendEliminate = "Se elimină",
+    legendScan = "Grup / Scanare"
 )
 
 fun resolveStrings(lang: AppLanguage): AppStrings {
