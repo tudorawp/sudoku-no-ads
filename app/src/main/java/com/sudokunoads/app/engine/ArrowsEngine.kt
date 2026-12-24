@@ -1,7 +1,9 @@
 package com.sudokunoads.app.engine
 
 import com.sudokunoads.app.model.ArrowBoardShape
+import com.sudokunoads.app.model.ArrowDifficulty
 import com.sudokunoads.app.model.ArrowDir
+import com.sudokunoads.app.model.ArrowFillMode
 import com.sudokunoads.app.model.ArrowGenAlgorithm
 import com.sudokunoads.app.model.ArrowLevel
 import com.sudokunoads.app.model.ArrowLevelMetrics
@@ -586,13 +588,16 @@ object ArrowsEngine {
             shape = spec.shape,
             algorithm = spec.algorithm,
             seed = seed,
-            levelNumber = levelNumber
+            levelNumber = levelNumber,
+            difficulty = spec.difficulty,
+            fillMode = spec.fillMode
         )
     }
 
     /**
      * Public high-speed algorithmic generator supporting ANY matrix up to 100x100 (10,000 cells!),
-     * all 20 shapes, and all 5 algorithms — 100% verified acyclic & solvable.
+     * all 20 shapes, 5 algorithms, 5 difficulty tiers (calibrated via cells-per-arrow geometric median
+     * + bottleneck ray-locking), and Solid / Balanced / Hollow fill modes — 100% verified solvable.
      */
     fun generateCustomLevel(
         cols: Int,
@@ -600,11 +605,18 @@ object ArrowsEngine {
         shape: ArrowBoardShape,
         algorithm: ArrowGenAlgorithm,
         seed: Long,
-        levelNumber: Int = 0
+        levelNumber: Int = 0,
+        difficulty: ArrowDifficulty = ArrowDifficulty.MEDIUM,
+        fillMode: ArrowFillMode = ArrowFillMode.SOLID
     ): ArrowLevel {
         val safeCols = cols.coerceIn(4, MAX_2D_SIZE)
         val safeRows = rows.coerceIn(4, MAX_2D_SIZE)
-        val mask = if (shape == ArrowBoardShape.MATRIX) null else generateShapeMask(shape, safeCols, safeRows)
+        val baseMask = if (shape == ArrowBoardShape.MATRIX) null else generateShapeMask(shape, safeCols, safeRows)
+        val mask = if (fillMode == ArrowFillMode.HOLLOW) {
+            carveHollowMask2D(baseMask, safeCols, safeRows, seed)
+        } else {
+            baseMask
+        }
         val totalGrid = safeCols * safeRows
         val rng = Random(seed)
         val algo = if (algorithm == ArrowGenAlgorithm.HANDCRAFTED) ArrowGenAlgorithm.BOTTLENECK_LOCK else algorithm
@@ -645,6 +657,8 @@ object ArrowsEngine {
         var filled = 0
         val rayHeat = IntArray(totalGrid)
         val isLargeBoard = activeCount > 900
+        val useRayHeat = difficulty != ArrowDifficulty.EASY &&
+            (algo == ArrowGenAlgorithm.BOTTLENECK_LOCK || difficulty >= ArrowDifficulty.HARD)
 
         fun addArrowRayHeat(head: GridPoint, dir: ArrowDir) {
             var cx = head.x + dir.dx
@@ -677,14 +691,16 @@ object ArrowsEngine {
             }
             filled += cells.size
             // Fast O(L) incremental ray-heat update for giant matrices!
-            if (isLargeBoard && algo == ArrowGenAlgorithm.BOTTLENECK_LOCK) {
+            if (isLargeBoard && useRayHeat) {
                 addArrowRayHeat(a.head, a.dir)
             }
             return a
         }
 
+        // Difficulty-calibrated geometric median for cells-per-arrow (balances arrow count vs chain depth!)
         val maxDim = max(safeCols, safeRows)
-        val (minLen, maxLen) = when (algo) {
+        val scaleSpan = sqrt(activeCount.toDouble()).toInt().coerceAtLeast(4)
+        val (baseMinLen, baseMaxLen) = when (algo) {
             ArrowGenAlgorithm.MULTI_RAY_WEAVE -> {
                 val upper = when {
                     maxDim <= 16 -> min(4, max(3, min(safeCols, safeRows) / 2))
@@ -715,9 +731,41 @@ object ArrowsEngine {
             }
         }
 
+        val (minLen, maxLen) = when (difficulty) {
+            ArrowDifficulty.EASY -> {
+                val hi = min(baseMaxLen, max(3, (scaleSpan * 0.45f).toInt().coerceIn(3, 5)))
+                2 to max(2, hi)
+            }
+            ArrowDifficulty.MEDIUM -> {
+                val lo = max(2, min(baseMinLen, 3))
+                val hi = min(baseMaxLen, max(lo + 2, (scaleSpan * 0.80f).toInt().coerceIn(5, 11)))
+                lo to hi
+            }
+            ArrowDifficulty.HARD -> {
+                val lo = max(2, baseMinLen)
+                val hi = min(baseMaxLen, max(lo + 3, (scaleSpan * 1.15f).toInt().coerceIn(7, 16)))
+                lo to hi
+            }
+            ArrowDifficulty.EXPERT -> {
+                val lo = max(2, baseMinLen)
+                val hi = min(max(baseMaxLen, 16), max(lo + 4, (scaleSpan * 1.45f).toInt().coerceIn(9, 22)))
+                lo to hi
+            }
+            ArrowDifficulty.EXTREME -> {
+                val lo = max(2, baseMinLen)
+                val hi = min(max(baseMaxLen, 22), max(lo + 5, (scaleSpan * 1.85f).toInt().coerceIn(11, 28)))
+                lo to hi
+            }
+        }
+
         // Phase 0 (Symmetric Mosaic): 180-degree symmetric pairs
         if (algo == ArrowGenAlgorithm.SYMMETRIC_MOSAIC) {
-            val symTarget = (activeCount * 0.72).toInt()
+            val symRatio = when (fillMode) {
+                ArrowFillMode.SOLID -> 0.72
+                ArrowFillMode.BALANCED -> 0.56
+                ArrowFillMode.HOLLOW -> 0.52
+            }
+            val symTarget = (activeCount * symRatio).toInt()
             val symAttempts = min(activeCount * 4, 24000)
             var att = 0
             while (filled < symTarget && att < symAttempts && emptyCount >= 4) {
@@ -725,7 +773,7 @@ object ArrowsEngine {
                 val startIdx = emptyCells[rng.nextInt(emptyCount)]
                 val start = GridPoint(startIdx % safeCols, startIdx / safeCols)
                 val desiredLen = rng.nextInt(minLen, maxLen + 1)
-                val pathA = buildGuidedSnake(start, grid, safeCols, safeRows, desiredLen, algo, rayHeat, rng)
+                val pathA = buildGuidedSnake(start, grid, safeCols, safeRows, desiredLen, algo, difficulty, rayHeat, rng)
                 if (pathA.size < 2) continue
                 val pathB = pathA.map { GridPoint(safeCols - 1 - it.x, safeRows - 1 - it.y) }
                 val setA = pathA.toHashSet()
@@ -746,22 +794,42 @@ object ArrowsEngine {
         }
 
         // Phase 1: Fast O(1)-empty Constructive Reverse-Peel Packing
-        val targetFill = (activeCount * when {
+        val baseFillRatio = when {
             activeCount >= 3000 -> 0.84
             algo == ArrowGenAlgorithm.SERPENT_COIL -> 0.93
             else -> 0.90
-        }).toInt()
+        }
+        val fillModeMult = when (fillMode) {
+            ArrowFillMode.SOLID -> 1.00
+            ArrowFillMode.BALANCED -> 0.78
+            ArrowFillMode.HOLLOW -> 0.76 // already carved hollow chambers into activeCount
+        }
+        val diffFillMult = when (difficulty) {
+            ArrowDifficulty.EASY -> 0.88
+            ArrowDifficulty.MEDIUM -> 0.96
+            ArrowDifficulty.HARD -> 1.00
+            ArrowDifficulty.EXPERT -> 1.02
+            ArrowDifficulty.EXTREME -> 1.04
+        }
+        val targetFill = (activeCount * (baseFillRatio * fillModeMult * diffFillMult).coerceIn(0.48, 0.96)).toInt()
         val maxAttempts = when {
             activeCount <= 400 -> (activeCount * 9).coerceIn(120, 3600)
             activeCount <= 2500 -> activeCount * 5
             else -> activeCount * 3 // up to 30,000 fast iterations on 100x100 (~60ms!)
         }
-        val candidatesPerStep = when {
-            isLargeBoard && algo == ArrowGenAlgorithm.BOTTLENECK_LOCK -> 3
+        val baseCandidates = when {
+            isLargeBoard && useRayHeat -> 3
             isLargeBoard -> 1
             algo == ArrowGenAlgorithm.BOTTLENECK_LOCK -> 6
             algo == ArrowGenAlgorithm.SERPENT_COIL -> 3
-            else -> 1
+            else -> 2
+        }
+        val candidatesPerStep = when (difficulty) {
+            ArrowDifficulty.EASY -> 1
+            ArrowDifficulty.MEDIUM -> baseCandidates.coerceAtMost(3)
+            ArrowDifficulty.HARD -> if (isLargeBoard) 2 else max(baseCandidates, 4)
+            ArrowDifficulty.EXPERT -> if (isLargeBoard) 3 else max(baseCandidates, 6)
+            ArrowDifficulty.EXTREME -> if (isLargeBoard) 4 else max(baseCandidates, 8)
         }
 
         var attempts = 0
@@ -769,7 +837,7 @@ object ArrowsEngine {
 
         while (filled < targetFill && attempts < maxAttempts && emptyCount >= 2) {
             attempts++
-            if (!isLargeBoard && algo == ArrowGenAlgorithm.BOTTLENECK_LOCK && sinceHeatRefresh == 0) {
+            if (!isLargeBoard && useRayHeat && sinceHeatRefresh == 0) {
                 recomputeFullRayHeat()
             }
 
@@ -778,19 +846,22 @@ object ArrowsEngine {
             var bestScore = Int.MIN_VALUE
 
             for (c in 0 until candidatesPerStep) {
-                val startIdx = if (algo == ArrowGenAlgorithm.BOTTLENECK_LOCK && c < 3) {
+                val startIdx = if (useRayHeat && c < max(2, candidatesPerStep / 2)) {
                     pickHotOrRandomEmptyFast(emptyCells, emptyCount, rayHeat, rng)
                 } else {
                     emptyCells[rng.nextInt(emptyCount)]
                 }
                 val start = GridPoint(startIdx % safeCols, startIdx / safeCols)
-                val desiredLen = if (algo == ArrowGenAlgorithm.MULTI_RAY_WEAVE && maxDim <= 20) {
-                    if (rng.nextFloat() < 0.65f) 2 else rng.nextInt(3, maxLen + 1)
-                } else {
-                    rng.nextInt(minLen, maxLen + 1)
+                val desiredLen = when {
+                    algo == ArrowGenAlgorithm.MULTI_RAY_WEAVE && maxDim <= 20 ->
+                        if (rng.nextFloat() < 0.65f) 2 else rng.nextInt(3, max(4, maxLen + 1))
+                    difficulty >= ArrowDifficulty.EXPERT && c == 0 && rng.nextFloat() < 0.30f ->
+                        // Surgical 2-4 cell ray-locking pin right on a hot intersection!
+                        rng.nextInt(2, min(4, maxLen) + 1)
+                    else -> rng.nextInt(minLen, maxLen + 1)
                 }
 
-                val path = buildGuidedSnake(start, grid, safeCols, safeRows, desiredLen, algo, rayHeat, rng)
+                val path = buildGuidedSnake(start, grid, safeCols, safeRows, desiredLen, algo, difficulty, rayHeat, rng)
                 if (path.size < 2) continue
 
                 val forwardDir = dirBetween(path[path.size - 2], path.last())
@@ -809,7 +880,7 @@ object ArrowsEngine {
 
                 if (chosen != null) {
                     val (cPath, cDir) = chosen
-                    val score = scoreCandidate(cPath, safeCols, algo, rayHeat)
+                    val score = scoreCandidate(cPath, safeCols, algo, difficulty, rayHeat)
                     if (score > bestScore) {
                         bestScore = score
                         bestPath = cPath
@@ -824,42 +895,43 @@ object ArrowsEngine {
             }
         }
 
-        // Phase 2: Fast clear-ray 2-cell pocket filler (no quadratic solveOrder fallback on giant boards!)
-        val snapshotEmpties = emptyCells.copyOf(emptyCount)
-        // Fisher-Yates shuffle on small/medium; linear stride on giant
-        if (snapshotEmpties.size <= 3000) {
-            for (i in snapshotEmpties.lastIndex downTo 1) {
-                val j = rng.nextInt(i + 1)
-                val tmp = snapshotEmpties[i]
-                snapshotEmpties[i] = snapshotEmpties[j]
-                snapshotEmpties[j] = tmp
+        // Phase 2: Pocket filler ONLY in SOLID mode (BALANCED & HOLLOW preserve crisp intentional negative space!)
+        if (fillMode == ArrowFillMode.SOLID && filled < targetFill) {
+            val snapshotEmpties = emptyCells.copyOf(emptyCount)
+            if (snapshotEmpties.size <= 3000) {
+                for (i in snapshotEmpties.lastIndex downTo 1) {
+                    val j = rng.nextInt(i + 1)
+                    val tmp = snapshotEmpties[i]
+                    snapshotEmpties[i] = snapshotEmpties[j]
+                    snapshotEmpties[j] = tmp
+                }
             }
-        }
-        var dagFallbackBudget = if (isLargeBoard) 0 else (activeCount / 2).coerceIn(10, 40)
-        for (idx in snapshotEmpties) {
-            if (grid[idx] != 0) continue
-            val x = idx % safeCols
-            val y = idx / safeCols
-            val pt = GridPoint(x, y)
-            for (d in ArrowDir.entries) {
-                val nx = x + d.dx
-                val ny = y + d.dy
-                if (nx !in 0 until safeCols || ny !in 0 until safeRows) continue
-                if (grid[ny * safeCols + nx] != 0) continue
-                val pair = listOf(pt, GridPoint(nx, ny))
-                val pairRev = listOf(GridPoint(nx, ny), pt)
-                if (isRayClear(pair.last(), d, safeCols, safeRows, grid, pair)) {
-                    placeArrow(pair, d, arrows.size % 6)
-                    break
-                } else if (isRayClear(pairRev.last(), d.opposite(), safeCols, safeRows, grid, pairRev)) {
-                    placeArrow(pairRev, d.opposite(), arrows.size % 6)
-                    break
-                } else if (dagFallbackBudget > 0) {
-                    dagFallbackBudget--
-                    val trial = ArrowLevel(levelNumber, safeCols, safeRows, arrows + ArrowPath(nextId, pair, d))
-                    if (solveOrder(trial) != null) {
+            var dagFallbackBudget = if (isLargeBoard) 0 else (activeCount / 2).coerceIn(10, 40)
+            for (idx in snapshotEmpties) {
+                if (grid[idx] != 0) continue
+                val x = idx % safeCols
+                val y = idx / safeCols
+                val pt = GridPoint(x, y)
+                for (d in ArrowDir.entries) {
+                    val nx = x + d.dx
+                    val ny = y + d.dy
+                    if (nx !in 0 until safeCols || ny !in 0 until safeRows) continue
+                    if (grid[ny * safeCols + nx] != 0) continue
+                    val pair = listOf(pt, GridPoint(nx, ny))
+                    val pairRev = listOf(GridPoint(nx, ny), pt)
+                    if (isRayClear(pair.last(), d, safeCols, safeRows, grid, pair)) {
                         placeArrow(pair, d, arrows.size % 6)
                         break
+                    } else if (isRayClear(pairRev.last(), d.opposite(), safeCols, safeRows, grid, pairRev)) {
+                        placeArrow(pairRev, d.opposite(), arrows.size % 6)
+                        break
+                    } else if (dagFallbackBudget > 0) {
+                        dagFallbackBudget--
+                        val trial = ArrowLevel(levelNumber, safeCols, safeRows, arrows + ArrowPath(nextId, pair, d))
+                        if (solveOrder(trial) != null) {
+                            placeArrow(pair, d, arrows.size % 6)
+                            break
+                        }
                     }
                 }
             }
@@ -1031,7 +1103,9 @@ object ArrowsEngine {
         val cols: Int,
         val rows: Int,
         val shape: ArrowBoardShape,
-        val algorithm: ArrowGenAlgorithm
+        val algorithm: ArrowGenAlgorithm,
+        val difficulty: ArrowDifficulty = ArrowDifficulty.MEDIUM,
+        val fillMode: ArrowFillMode = ArrowFillMode.SOLID
     )
 
     private fun proceduralSpecForLevel(levelNumber: Int): ProceduralSpec {
@@ -1085,7 +1159,142 @@ object ArrowsEngine {
             ArrowGenAlgorithm.SYMMETRIC_MOSAIC
         )
         val algo = algos[idx % algos.size]
-        return ProceduralSpec(size, size, shape, algo)
+        val difficulty = when {
+            levelNumber <= 22 -> ArrowDifficulty.EASY
+            levelNumber <= 34 -> ArrowDifficulty.MEDIUM
+            levelNumber <= 52 -> ArrowDifficulty.HARD
+            levelNumber <= 75 -> ArrowDifficulty.EXPERT
+            else -> ArrowDifficulty.EXTREME
+        }
+        val fillMode = when (idx % 5) {
+            2 -> ArrowFillMode.BALANCED
+            4 -> ArrowFillMode.HOLLOW
+            else -> ArrowFillMode.SOLID
+        }
+        return ProceduralSpec(size, size, shape, algo, difficulty, fillMode)
+    }
+
+    /**
+     * Carves clean, architectural hollow voids / interior courtyards into any 2D shape mask
+     * via fast O(W*H) boundary-distance BFS, preserving a sturdy shell and pruning orphan singletons.
+     */
+    private fun carveHollowMask2D(
+        baseMask: Set<GridPoint>?,
+        cols: Int,
+        rows: Int,
+        seed: Long
+    ): Set<GridPoint>? {
+        val total = cols * rows
+        val active = BooleanArray(total)
+        var initialCount = 0
+        if (baseMask == null) {
+            active.fill(true)
+            initialCount = total
+        } else {
+            for (pt in baseMask) {
+                if (pt.x in 0 until cols && pt.y in 0 until rows) {
+                    active[pt.y * cols + pt.x] = true
+                    initialCount++
+                }
+            }
+        }
+        if (initialCount < 24 || min(cols, rows) < 6) return baseMask
+
+        // Fast multi-source BFS from exterior boundary to measure interior depth
+        val dist = IntArray(total) { -1 }
+        val queue = IntArray(total)
+        var head = 0
+        var tail = 0
+        for (y in 0 until rows) {
+            val rowOff = y * cols
+            for (x in 0 until cols) {
+                val idx = rowOff + x
+                if (!active[idx]) continue
+                val onEdge = x == 0 || x == cols - 1 || y == 0 || y == rows - 1 ||
+                    !active[idx - 1] || !active[idx + 1] || !active[idx - cols] || !active[idx + cols]
+                if (onEdge) {
+                    dist[idx] = 0
+                    queue[tail++] = idx
+                }
+            }
+        }
+        var maxDist = 0
+        while (head < tail) {
+            val idx = queue[head++]
+            val d = dist[idx]
+            if (d > maxDist) maxDist = d
+            val x = idx % cols
+            val y = idx / cols
+            val nd = d + 1
+            if (x > 0 && active[idx - 1] && dist[idx - 1] == -1) { dist[idx - 1] = nd; queue[tail++] = idx - 1 }
+            if (x + 1 < cols && active[idx + 1] && dist[idx + 1] == -1) { dist[idx + 1] = nd; queue[tail++] = idx + 1 }
+            if (y > 0 && active[idx - cols] && dist[idx - cols] == -1) { dist[idx - cols] = nd; queue[tail++] = idx - cols }
+            if (y + 1 < rows && active[idx + cols] && dist[idx + cols] == -1) { dist[idx + cols] = nd; queue[tail++] = idx + cols }
+        }
+
+        val carved = active.copyOf()
+        var carvedCount = 0
+        val maxRemovable = (initialCount * 0.44).toInt()
+        val rng = Random(seed xor 0x2D11011L)
+
+        if (maxDist >= 2) {
+            // Carve clean inner core chamber(s), leaving a balanced wall thickness
+            val shellThick = max(2, (maxDist * 0.55f).toInt())
+            val style = rng.nextInt(3)
+            val cx = (cols - 1) / 2.0
+            val cy = (rows - 1) / 2.0
+            for (y in 0 until rows) {
+                val rowOff = y * cols
+                for (x in 0 until cols) {
+                    val idx = rowOff + x
+                    if (!carved[idx] || carvedCount >= maxRemovable) continue
+                    val inCore = dist[idx] >= shellThick
+                    val keepBridge = when (style) {
+                        1 -> abs(x - cx) <= 0.7 || abs(y - cy) <= 0.7 // 4-courtyard cross bridge!
+                        2 -> dist[idx] >= shellThick + max(2, maxDist / 3) // concentric island inside void!
+                        else -> false // clean hollow atrium!
+                    }
+                    if (inCore && !keepBridge) {
+                        carved[idx] = false
+                        carvedCount++
+                    }
+                }
+            }
+        }
+
+        // If shape was already thin/hollow, punch clean symmetric window pockets
+        if (carvedCount < initialCount * 0.14) {
+            val step = max(3, min(cols, rows) / 4)
+            val phase = rng.nextInt(step)
+            for (y in 1 until rows - 1) {
+                val rowOff = y * cols
+                for (x in 1 until cols - 1) {
+                    val idx = rowOff + x
+                    if (!carved[idx] || carvedCount >= maxRemovable) continue
+                    if ((x + phase) % step == 0 && (y + phase) % step == 0) {
+                        carved[idx] = false
+                        carvedCount++
+                    }
+                }
+            }
+        }
+
+        // Prune orphan singletons so every remaining active cell has a valid orthogonal neighbor
+        val out = HashSet<GridPoint>(initialCount)
+        for (y in 0 until rows) {
+            val rowOff = y * cols
+            for (x in 0 until cols) {
+                val idx = rowOff + x
+                if (!carved[idx]) continue
+                val hasNeighbor =
+                    (x > 0 && carved[idx - 1]) ||
+                        (x + 1 < cols && carved[idx + 1]) ||
+                        (y > 0 && carved[idx - cols]) ||
+                        (y + 1 < rows && carved[idx + cols])
+                if (hasNeighbor) out.add(GridPoint(x, y))
+            }
+        }
+        return if (out.size >= max(12, (initialCount * 0.45).toInt())) out else baseMask
     }
 
     // --- Fast Internal Helpers ---
@@ -1219,6 +1428,7 @@ object ArrowsEngine {
         rows: Int,
         maxLen: Int,
         algo: ArrowGenAlgorithm,
+        difficulty: ArrowDifficulty,
         rayHeat: IntArray,
         rng: Random
     ): List<GridPoint> {
@@ -1229,6 +1439,14 @@ object ArrowsEngine {
         var current = start
         var lastDir: ArrowDir? = null
 
+        val straightProb = when (difficulty) {
+            ArrowDifficulty.EASY -> 0.82f
+            ArrowDifficulty.MEDIUM -> 0.58f
+            ArrowDifficulty.HARD -> 0.42f
+            ArrowDifficulty.EXPERT -> 0.30f
+            ArrowDifficulty.EXTREME -> 0.22f
+        }
+
         while (path.size < maxLen) {
             val options = ArrowDir.entries.filter { d ->
                 val nx = current.x + d.dx
@@ -1238,9 +1456,17 @@ object ArrowsEngine {
             }
             if (options.isEmpty()) break
 
-            val chosen = when (algo) {
-                ArrowGenAlgorithm.SERPENT_COIL -> {
-                    if (rng.nextFloat() < 0.70f) {
+            val chosen = when {
+                difficulty == ArrowDifficulty.EASY -> {
+                    if (lastDir != null && lastDir in options && rng.nextFloat() < straightProb) {
+                        lastDir
+                    } else {
+                        options[rng.nextInt(options.size)]
+                    }
+                }
+                algo == ArrowGenAlgorithm.SERPENT_COIL -> {
+                    val coilProb = if (difficulty >= ArrowDifficulty.EXPERT) 0.82f else 0.70f
+                    if (rng.nextFloat() < coilProb) {
                         options.minByOrNull { d ->
                             val nx = current.x + d.dx
                             val ny = current.y + d.dy
@@ -1251,27 +1477,30 @@ object ArrowsEngine {
                         options[rng.nextInt(options.size)]
                     }
                 }
-
-                ArrowGenAlgorithm.BOTTLENECK_LOCK -> {
+                algo == ArrowGenAlgorithm.BOTTLENECK_LOCK || difficulty >= ArrowDifficulty.HARD -> {
+                    val heatW = when (difficulty) {
+                        ArrowDifficulty.EXTREME -> 14
+                        ArrowDifficulty.EXPERT -> 11
+                        ArrowDifficulty.HARD -> 8
+                        else -> 7
+                    }
                     options.maxByOrNull { d ->
                         val nx = current.x + d.dx
                         val ny = current.y + d.dy
-                        rayHeat[ny * cols + nx] * 8 +
-                            (if (d == lastDir) 2 else 1) +
+                        rayHeat[ny * cols + nx] * heatW +
+                            (if (d == lastDir) 1 else 2) +
                             rng.nextInt(4)
                     } ?: options.first()
                 }
-
-                ArrowGenAlgorithm.MULTI_RAY_WEAVE -> {
+                algo == ArrowGenAlgorithm.MULTI_RAY_WEAVE -> {
                     if (lastDir != null && lastDir in options && rng.nextFloat() < 0.75f) {
                         lastDir
                     } else {
                         options[rng.nextInt(options.size)]
                     }
                 }
-
                 else -> {
-                    if (lastDir != null && lastDir in options && rng.nextFloat() < 0.55f) {
+                    if (lastDir != null && lastDir in options && rng.nextFloat() < straightProb) {
                         lastDir
                     } else {
                         options[rng.nextInt(options.size)]
@@ -1313,16 +1542,24 @@ object ArrowsEngine {
         path: List<GridPoint>,
         cols: Int,
         algo: ArrowGenAlgorithm,
+        difficulty: ArrowDifficulty,
         rayHeat: IntArray
     ): Int {
         var blockedHeat = 0
         for (pt in path) blockedHeat += rayHeat[pt.y * cols + pt.x]
         val bends = countBends(path)
-        return when (algo) {
+        val base = when (algo) {
             ArrowGenAlgorithm.BOTTLENECK_LOCK -> blockedHeat * 22 + bends * 3 + path.size * 2
             ArrowGenAlgorithm.SERPENT_COIL -> path.size * 5 + bends * 6 + blockedHeat * 6
             ArrowGenAlgorithm.MULTI_RAY_WEAVE -> blockedHeat * 10 - path.size * 2
             else -> blockedHeat * 8 + path.size * 2 + bends * 2
+        }
+        return when (difficulty) {
+            ArrowDifficulty.EASY -> -blockedHeat * 4 - bends * 3 - path.size
+            ArrowDifficulty.MEDIUM -> base
+            ArrowDifficulty.HARD -> base + blockedHeat * 6 + bends * 2
+            ArrowDifficulty.EXPERT -> base + blockedHeat * 14 + bends * 5
+            ArrowDifficulty.EXTREME -> base + blockedHeat * 24 + bends * 8 + path.size * 2
         }
     }
 

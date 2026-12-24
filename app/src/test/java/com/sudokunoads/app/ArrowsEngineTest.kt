@@ -187,7 +187,7 @@ class ArrowsEngineTest {
         assertFalse(
             campaignSession.matches(
                 0,
-                Triple(lvlA.cols to lvlA.rows, lvlA.shape to lvlA.algorithm, 0L)
+                com.sudokunoads.app.model.Arrow2DCustomConfig(lvlA.cols, lvlA.rows, lvlA.shape, lvlA.algorithm, 0L)
             )
         )
 
@@ -196,10 +196,18 @@ class ArrowsEngineTest {
         val resumedLevel = lvlB.copy(arrows = lvlB.arrows.filter { it.id in remainingIds })
         assertNotNull("Resumed 2D board must remain completely solvable", ArrowsEngine.solveOrder(resumedLevel))
 
-        // Custom Matrix Lab session matching
-        val customConfig = Triple(12 to 12, ArrowBoardShape.STAR to ArrowGenAlgorithm.BOTTLENECK_LOCK, 7777L)
-        val customA = ArrowsEngine.generateCustomLevel(12, 12, ArrowBoardShape.STAR, ArrowGenAlgorithm.BOTTLENECK_LOCK, 7777L)
-        val customB = ArrowsEngine.generateCustomLevel(12, 12, ArrowBoardShape.STAR, ArrowGenAlgorithm.BOTTLENECK_LOCK, 7777L)
+        // Custom Matrix Lab session matching (including difficulty & fillMode!)
+        val customConfig = com.sudokunoads.app.model.Arrow2DCustomConfig(
+            cols = 12,
+            rows = 12,
+            shape = ArrowBoardShape.STAR,
+            algorithm = ArrowGenAlgorithm.BOTTLENECK_LOCK,
+            seed = 7777L,
+            difficulty = com.sudokunoads.app.model.ArrowDifficulty.EXPERT,
+            fillMode = com.sudokunoads.app.model.ArrowFillMode.HOLLOW
+        )
+        val customA = ArrowsEngine.generateCustomLevel(12, 12, ArrowBoardShape.STAR, ArrowGenAlgorithm.BOTTLENECK_LOCK, 7777L, 0, customConfig.difficulty, customConfig.fillMode)
+        val customB = ArrowsEngine.generateCustomLevel(12, 12, ArrowBoardShape.STAR, ArrowGenAlgorithm.BOTTLENECK_LOCK, 7777L, 0, customConfig.difficulty, customConfig.fillMode)
         assertEquals(customA.arrows.map { it.id }, customB.arrows.map { it.id })
 
         val customSession = com.sudokunoads.app.model.SavedArrows2DSession(
@@ -214,10 +222,62 @@ class ArrowsEngineTest {
             totalArrows = customA.arrows.size,
             lives = 3,
             mistakes = 0,
-            elapsedSeconds = 19
+            elapsedSeconds = 19,
+            difficulty = customConfig.difficulty,
+            fillMode = customConfig.fillMode
         )
         assertTrue(customSession.matches(0, customConfig))
-        assertFalse(customSession.matches(0, customConfig.copy(third = 8888L)))
+        assertFalse(customSession.matches(0, customConfig.copy(seed = 8888L)))
+        assertFalse(customSession.matches(0, customConfig.copy(fillMode = com.sudokunoads.app.model.ArrowFillMode.SOLID)))
         assertFalse(customSession.matches(1, null))
+    }
+
+    @Test
+    fun fillModesAndDifficultyTiersProduceValidScaled2DPuzzles() {
+        val solid = ArrowsEngine.generateCustomLevel(
+            14, 14, ArrowBoardShape.MATRIX, ArrowGenAlgorithm.BOTTLENECK_LOCK, 4201L,
+            difficulty = com.sudokunoads.app.model.ArrowDifficulty.HARD,
+            fillMode = com.sudokunoads.app.model.ArrowFillMode.SOLID
+        )
+        val balanced = ArrowsEngine.generateCustomLevel(
+            14, 14, ArrowBoardShape.MATRIX, ArrowGenAlgorithm.BOTTLENECK_LOCK, 4201L,
+            difficulty = com.sudokunoads.app.model.ArrowDifficulty.HARD,
+            fillMode = com.sudokunoads.app.model.ArrowFillMode.BALANCED
+        )
+        val hollow = ArrowsEngine.generateCustomLevel(
+            14, 14, ArrowBoardShape.MATRIX, ArrowGenAlgorithm.BOTTLENECK_LOCK, 4201L,
+            difficulty = com.sudokunoads.app.model.ArrowDifficulty.HARD,
+            fillMode = com.sudokunoads.app.model.ArrowFillMode.HOLLOW
+        )
+        assertTrue(ArrowsEngine.validateLevel(solid))
+        assertTrue(ArrowsEngine.validateLevel(balanced))
+        assertTrue(ArrowsEngine.validateLevel(hollow))
+        assertNotNull("Hollow mode on 14x14 matrix must carve hollow activeCells mask", hollow.activeCells)
+        assertTrue("Hollow mask (${hollow.activeCells!!.size}) must carve out voids from 196 cells", hollow.activeCells!!.size < 180)
+        val solidCellsUsed = solid.arrows.sumOf { it.cells.size }
+        val balancedCellsUsed = balanced.arrows.sumOf { it.cells.size }
+        assertTrue("Solid ($solidCellsUsed) should fill more cells than Balanced ($balancedCellsUsed)", solidCellsUsed > balancedCellsUsed)
+
+        // All 5 difficulty tiers valid & solvable, and EXTREME achieves deeper waves or longer arrows than EASY
+        val easy = ArrowsEngine.generateCustomLevel(
+            12, 12, ArrowBoardShape.MATRIX, ArrowGenAlgorithm.REVERSE_PEEL, 9099L,
+            difficulty = com.sudokunoads.app.model.ArrowDifficulty.EASY,
+            fillMode = com.sudokunoads.app.model.ArrowFillMode.SOLID
+        )
+        val extreme = ArrowsEngine.generateCustomLevel(
+            12, 12, ArrowBoardShape.MATRIX, ArrowGenAlgorithm.REVERSE_PEEL, 9099L,
+            difficulty = com.sudokunoads.app.model.ArrowDifficulty.EXTREME,
+            fillMode = com.sudokunoads.app.model.ArrowFillMode.SOLID
+        )
+        for (d in com.sudokunoads.app.model.ArrowDifficulty.entries) {
+            for (fm in com.sudokunoads.app.model.ArrowFillMode.entries) {
+                val lvl = ArrowsEngine.generateCustomLevel(10, 10, ArrowBoardShape.STAR, ArrowGenAlgorithm.BOTTLENECK_LOCK, 1234L, 0, d, fm)
+                assertTrue("2D D=$d FM=$fm must be valid & solvable", ArrowsEngine.validateLevel(lvl))
+            }
+        }
+        assertTrue(
+            "Extreme avgLength (${extreme.metrics!!.avgLength}) should exceed Easy avgLength (${easy.metrics!!.avgLength})",
+            extreme.metrics!!.avgLength > easy.metrics!!.avgLength
+        )
     }
 }

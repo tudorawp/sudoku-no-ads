@@ -505,7 +505,17 @@ private fun SudokuAppRoot() {
                                         val s = savedArrows2D
                                         if (s != null) {
                                             if (s.isCustom) {
-                                                navigateTo(AppRoute.ArrowsCustomGame(s.cols, s.rows, s.shape, s.algorithm, s.seed))
+                                                navigateTo(
+                                                    AppRoute.ArrowsCustomGame(
+                                                        cols = s.cols,
+                                                        rows = s.rows,
+                                                        shape = s.shape,
+                                                        algorithm = s.algorithm,
+                                                        seed = s.seed,
+                                                        difficulty = s.difficulty,
+                                                        fillMode = s.fillMode
+                                                    )
+                                                )
                                             } else {
                                                 navigateTo(AppRoute.ArrowsGame(s.levelNumber))
                                             }
@@ -519,7 +529,18 @@ private fun SudokuAppRoot() {
                                         val s = savedArrows3D
                                         if (s != null) {
                                             if (s.isCustom) {
-                                                navigateTo(AppRoute.Arrows3DCustomGame(s.sizeX, s.sizeY, s.sizeZ, s.shape, s.algorithm, s.seed))
+                                                navigateTo(
+                                                    AppRoute.Arrows3DCustomGame(
+                                                        sizeX = s.sizeX,
+                                                        sizeY = s.sizeY,
+                                                        sizeZ = s.sizeZ,
+                                                        shape = s.shape,
+                                                        algorithm = s.algorithm,
+                                                        seed = s.seed,
+                                                        difficulty = s.difficulty,
+                                                        fillMode = s.fillMode
+                                                    )
+                                                )
                                             } else {
                                                 navigateTo(AppRoute.Arrows3DGame(s.levelNumber))
                                             }
@@ -535,11 +556,32 @@ private fun SudokuAppRoot() {
                                     onPlay3DLevel = { levelNum ->
                                         navigateTo(AppRoute.Arrows3DGame(levelNum))
                                     },
-                                    onPlayCustom2D = { cols, rows, shape, algorithm, seed ->
-                                        navigateTo(AppRoute.ArrowsCustomGame(cols, rows, shape, algorithm, seed))
+                                    onPlayCustom2D = { cfg ->
+                                        navigateTo(
+                                            AppRoute.ArrowsCustomGame(
+                                                cols = cfg.cols,
+                                                rows = cfg.rows,
+                                                shape = cfg.shape,
+                                                algorithm = cfg.algorithm,
+                                                seed = cfg.seed,
+                                                difficulty = cfg.difficulty,
+                                                fillMode = cfg.fillMode
+                                            )
+                                        )
                                     },
-                                    onPlayCustom3D = { sx, sy, sz, shape, algorithm, seed ->
-                                        navigateTo(AppRoute.Arrows3DCustomGame(sx, sy, sz, shape, algorithm, seed))
+                                    onPlayCustom3D = { cfg ->
+                                        navigateTo(
+                                            AppRoute.Arrows3DCustomGame(
+                                                sizeX = cfg.sizeX,
+                                                sizeY = cfg.sizeY,
+                                                sizeZ = cfg.sizeZ,
+                                                shape = cfg.shape,
+                                                algorithm = cfg.algorithm,
+                                                seed = cfg.seed,
+                                                difficulty = cfg.difficulty,
+                                                fillMode = cfg.fillMode
+                                            )
+                                        )
                                     }
                                 )
                             }
@@ -840,7 +882,15 @@ private fun SudokuAppRoot() {
                         is AppRoute.ArrowsCustomGame -> {
                             ArrowsGameScreen(
                                 levelNumber = 0,
-                                customConfig = Triple(route.cols to route.rows, route.shape to route.algorithm, route.seed),
+                                customConfig = Arrow2DCustomConfig(
+                                    cols = route.cols,
+                                    rows = route.rows,
+                                    shape = route.shape,
+                                    algorithm = route.algorithm,
+                                    seed = route.seed,
+                                    difficulty = route.difficulty,
+                                    fillMode = route.fillMode
+                                ),
                                 savedSession = savedArrows2D,
                                 onSaveSession = { s ->
                                     savedArrows2D = s
@@ -910,10 +960,15 @@ private fun SudokuAppRoot() {
                         is AppRoute.Arrows3DCustomGame -> {
                             Arrows3DGameScreen(
                                 levelNumber = 0,
-                                customConfig = Triple(
-                                    Triple(route.sizeX, route.sizeY, route.sizeZ),
-                                    route.shape to route.algorithm,
-                                    route.seed
+                                customConfig = Arrow3DCustomConfig(
+                                    sizeX = route.sizeX,
+                                    sizeY = route.sizeY,
+                                    sizeZ = route.sizeZ,
+                                    shape = route.shape,
+                                    algorithm = route.algorithm,
+                                    seed = route.seed,
+                                    difficulty = route.difficulty,
+                                    fillMode = route.fillMode
                                 ),
                                 savedSession = savedArrows3D,
                                 onSaveSession = { s ->

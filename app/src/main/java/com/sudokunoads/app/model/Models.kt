@@ -459,6 +459,46 @@ data class ArrowsStats(
     val customLevelsSolved: Int = 0
 )
 
+/** Controls whether the Arrows generator tightly fills the shape or carves deliberate hollow chambers/pockets. */
+enum class ArrowFillMode {
+    SOLID,
+    BALANCED,
+    HOLLOW
+}
+
+/**
+ * Difficulty tier calibrating the geometric median between arrow count and cells-per-arrow span,
+ * paired with ray-locking bottleneck intensity and bend complexity.
+ */
+enum class ArrowDifficulty {
+    EASY,
+    MEDIUM,
+    HARD,
+    EXPERT,
+    EXTREME
+}
+
+data class Arrow2DCustomConfig(
+    val cols: Int,
+    val rows: Int,
+    val shape: ArrowBoardShape,
+    val algorithm: ArrowGenAlgorithm,
+    val seed: Long,
+    val difficulty: ArrowDifficulty = ArrowDifficulty.MEDIUM,
+    val fillMode: ArrowFillMode = ArrowFillMode.SOLID
+)
+
+data class Arrow3DCustomConfig(
+    val sizeX: Int,
+    val sizeY: Int,
+    val sizeZ: Int,
+    val shape: ArrowShape3D,
+    val algorithm: Arrow3DAlgorithm,
+    val seed: Long,
+    val difficulty: ArrowDifficulty = ArrowDifficulty.MEDIUM,
+    val fillMode: ArrowFillMode = ArrowFillMode.SOLID
+)
+
 /** Saved in-progress 2D Arrows session (supports both campaign levels and custom Matrix Lab runs). */
 data class SavedArrows2DSession(
     val levelNumber: Int,
@@ -473,19 +513,23 @@ data class SavedArrows2DSession(
     val lives: Int,
     val mistakes: Int,
     val elapsedSeconds: Int,
-    val savedAtMs: Long = System.currentTimeMillis()
+    val savedAtMs: Long = System.currentTimeMillis(),
+    val difficulty: ArrowDifficulty = ArrowDifficulty.MEDIUM,
+    val fillMode: ArrowFillMode = ArrowFillMode.SOLID
 ) {
     fun matches(
         levelNumber: Int,
-        customConfig: Triple<Pair<Int, Int>, Pair<ArrowBoardShape, ArrowGenAlgorithm>, Long>?
+        customConfig: Arrow2DCustomConfig?
     ): Boolean {
         return if (customConfig != null) {
             isCustom &&
-                cols == customConfig.first.first &&
-                rows == customConfig.first.second &&
-                shape == customConfig.second.first &&
-                algorithm == customConfig.second.second &&
-                seed == customConfig.third
+                cols == customConfig.cols &&
+                rows == customConfig.rows &&
+                shape == customConfig.shape &&
+                algorithm == customConfig.algorithm &&
+                seed == customConfig.seed &&
+                difficulty == customConfig.difficulty &&
+                fillMode == customConfig.fillMode
         } else {
             !isCustom && this.levelNumber == levelNumber
         }
@@ -507,20 +551,24 @@ data class SavedArrows3DSession(
     val lives: Int,
     val mistakes: Int,
     val elapsedSeconds: Int,
-    val savedAtMs: Long = System.currentTimeMillis()
+    val savedAtMs: Long = System.currentTimeMillis(),
+    val difficulty: ArrowDifficulty = ArrowDifficulty.MEDIUM,
+    val fillMode: ArrowFillMode = ArrowFillMode.SOLID
 ) {
     fun matches(
         levelNumber: Int,
-        customConfig: Triple<Triple<Int, Int, Int>, Pair<ArrowShape3D, Arrow3DAlgorithm>, Long>?
+        customConfig: Arrow3DCustomConfig?
     ): Boolean {
         return if (customConfig != null) {
             isCustom &&
-                sizeX == customConfig.first.first &&
-                sizeY == customConfig.first.second &&
-                sizeZ == customConfig.first.third &&
-                shape == customConfig.second.first &&
-                algorithm == customConfig.second.second &&
-                seed == customConfig.third
+                sizeX == customConfig.sizeX &&
+                sizeY == customConfig.sizeY &&
+                sizeZ == customConfig.sizeZ &&
+                shape == customConfig.shape &&
+                algorithm == customConfig.algorithm &&
+                seed == customConfig.seed &&
+                difficulty == customConfig.difficulty &&
+                fillMode == customConfig.fillMode
         } else {
             !isCustom && this.levelNumber == levelNumber
         }
@@ -585,7 +633,9 @@ sealed class AppRoute {
         val rows: Int,
         val shape: ArrowBoardShape,
         val algorithm: ArrowGenAlgorithm,
-        val seed: Long
+        val seed: Long,
+        val difficulty: ArrowDifficulty = ArrowDifficulty.MEDIUM,
+        val fillMode: ArrowFillMode = ArrowFillMode.SOLID
     ) : AppRoute()
     data class Arrows3DGame(val levelNumber: Int) : AppRoute()
     data class Arrows3DCustomGame(
@@ -594,7 +644,9 @@ sealed class AppRoute {
         val sizeZ: Int,
         val shape: ArrowShape3D,
         val algorithm: Arrow3DAlgorithm,
-        val seed: Long
+        val seed: Long,
+        val difficulty: ArrowDifficulty = ArrowDifficulty.MEDIUM,
+        val fillMode: ArrowFillMode = ArrowFillMode.SOLID
     ) : AppRoute()
     data object Settings : AppRoute()
     data object BasicRules : AppRoute()

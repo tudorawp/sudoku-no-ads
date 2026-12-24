@@ -196,7 +196,10 @@ data class AppStrings(
     val arrowsColorToggle: String,
     val arrows3DDone: String,
     val arrowsResumeTitle: String,
-    val arrowsClearedLabel: String
+    val arrowsClearedLabel: String,
+    val arrowsLabDifficulty: String,
+    val arrowsLabFillMode: String,
+    val arrowsStatAvgLen: String
 ) {
     fun difficultyName(d: Difficulty): String = when (d) {
         Difficulty.BEGINNER -> if (isRo) "Începător" else "Beginner"
@@ -207,6 +210,20 @@ data class AppStrings(
         Difficulty.EXTREME -> if (isRo) "Extrem" else "Extreme"
         Difficulty.FAST -> if (isRo) "Rapid" else "Fast"
         Difficulty.HEX_16 -> "16×16"
+    }
+
+    fun arrowDifficultyName(d: com.sudokunoads.app.model.ArrowDifficulty): String = when (d) {
+        com.sudokunoads.app.model.ArrowDifficulty.EASY -> if (isRo) "Ușor" else "Easy"
+        com.sudokunoads.app.model.ArrowDifficulty.MEDIUM -> if (isRo) "Mediu" else "Medium"
+        com.sudokunoads.app.model.ArrowDifficulty.HARD -> if (isRo) "Greu" else "Hard"
+        com.sudokunoads.app.model.ArrowDifficulty.EXPERT -> if (isRo) "Expert" else "Expert"
+        com.sudokunoads.app.model.ArrowDifficulty.EXTREME -> if (isRo) "Extrem" else "Extreme"
+    }
+
+    fun arrowFillModeName(m: com.sudokunoads.app.model.ArrowFillMode): String = when (m) {
+        com.sudokunoads.app.model.ArrowFillMode.SOLID -> if (isRo) "Plin (Solid)" else "Solid Fill"
+        com.sudokunoads.app.model.ArrowFillMode.BALANCED -> if (isRo) "Aerisit" else "Balanced"
+        com.sudokunoads.app.model.ArrowFillMode.HOLLOW -> if (isRo) "Goluri (Hollow)" else "Hollow Carved"
     }
 
     fun tierName(t: StrategyTier): String = when (t) {
@@ -464,7 +481,10 @@ private val EnStrings = AppStrings(
     arrowsColorToggle = "Colors",
     arrows3DDone = "3D Solved",
     arrowsResumeTitle = "Continue Paused Game",
-    arrowsClearedLabel = "Cleared"
+    arrowsClearedLabel = "Cleared",
+    arrowsLabDifficulty = "Difficulty (Arrow Median)",
+    arrowsLabFillMode = "Fill / Hollow Style",
+    arrowsStatAvgLen = "Cells / Arrow"
 )
 
 private val RoStrings = AppStrings(
@@ -656,7 +676,10 @@ private val RoStrings = AppStrings(
     arrowsColorToggle = "Culori",
     arrows3DDone = "3D rezolvate",
     arrowsResumeTitle = "Continuă jocul salvat",
-    arrowsClearedLabel = "Eliberate"
+    arrowsClearedLabel = "Eliberate",
+    arrowsLabDifficulty = "Dificultate (Mediană săgeți)",
+    arrowsLabFillMode = "Umplere / Goluri",
+    arrowsStatAvgLen = "Celule / săgeată"
 )
 
 fun resolveStrings(lang: AppLanguage): AppStrings {

@@ -51,9 +51,13 @@ import com.sudokunoads.app.engine.Arrows3DEngine
 import com.sudokunoads.app.engine.ArrowsEngine
 import com.sudokunoads.app.engine.Point3F
 import com.sudokunoads.app.engine.SudokuEngine
+import com.sudokunoads.app.model.Arrow2DCustomConfig
 import com.sudokunoads.app.model.Arrow3DAlgorithm
+import com.sudokunoads.app.model.Arrow3DCustomConfig
 import com.sudokunoads.app.model.ArrowBoardShape
+import com.sudokunoads.app.model.ArrowDifficulty
 import com.sudokunoads.app.model.ArrowDir
+import com.sudokunoads.app.model.ArrowFillMode
 import com.sudokunoads.app.model.ArrowGenAlgorithm
 import com.sudokunoads.app.model.ArrowLevel
 import com.sudokunoads.app.model.ArrowLevel3D
@@ -93,8 +97,8 @@ fun ArrowsHubScreen(
     onDiscard3D: () -> Unit = {},
     onPlayLevel: (Int) -> Unit,
     onPlay3DLevel: (Int) -> Unit,
-    onPlayCustom2D: (cols: Int, rows: Int, shape: ArrowBoardShape, algorithm: ArrowGenAlgorithm, seed: Long) -> Unit,
-    onPlayCustom3D: (sizeX: Int, sizeY: Int, sizeZ: Int, shape: ArrowShape3D, algorithm: Arrow3DAlgorithm, seed: Long) -> Unit
+    onPlayCustom2D: (Arrow2DCustomConfig) -> Unit,
+    onPlayCustom3D: (Arrow3DCustomConfig) -> Unit
 ) {
     val strings = LocalStrings.current
     var activeTab by remember { mutableStateOf(ArrowsHubTab.LEVELS_2D) }
@@ -614,8 +618,8 @@ private fun ArrowsMatrixLabTab(
     onDiscard2D: () -> Unit,
     onResume3D: () -> Unit,
     onDiscard3D: () -> Unit,
-    onPlayCustom2D: (cols: Int, rows: Int, shape: ArrowBoardShape, algorithm: ArrowGenAlgorithm, seed: Long) -> Unit,
-    onPlayCustom3D: (sizeX: Int, sizeY: Int, sizeZ: Int, shape: ArrowShape3D, algorithm: Arrow3DAlgorithm, seed: Long) -> Unit,
+    onPlayCustom2D: (Arrow2DCustomConfig) -> Unit,
+    onPlayCustom3D: (Arrow3DCustomConfig) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -629,6 +633,8 @@ private fun ArrowsMatrixLabTab(
     var shape3D by remember { mutableStateOf(ArrowShape3D.TORUS_3D) }
     var algo3D by remember { mutableStateOf(Arrow3DAlgorithm.SHELL_LOCK_3D) }
 
+    var difficulty by remember { mutableStateOf(ArrowDifficulty.HARD) }
+    var fillMode by remember { mutableStateOf(ArrowFillMode.SOLID) }
     var seed by remember { mutableLongStateOf(202604L) }
 
     val presets2D = listOf(4, 8, 14, 24, 40, 64, 80, 100)
@@ -651,18 +657,35 @@ private fun ArrowsMatrixLabTab(
     var preview3D by remember { mutableStateOf<ArrowLevel3D?>(null) }
     var isPreviewBusy by remember { mutableStateOf(false) }
 
-    LaunchedEffect(is3D, matrixSize2D, shape2D, algo2D, matrixSize3D, shape3D, algo3D, seed) {
+    LaunchedEffect(is3D, matrixSize2D, shape2D, algo2D, matrixSize3D, shape3D, algo3D, difficulty, fillMode, seed) {
         isPreviewBusy = true
         delay(90L)
         if (!is3D) {
             val built = withContext(Dispatchers.Default) {
-                ArrowsEngine.generateCustomLevel(matrixSize2D, matrixSize2D, shape2D, algo2D, seed)
+                ArrowsEngine.generateCustomLevel(
+                    cols = matrixSize2D,
+                    rows = matrixSize2D,
+                    shape = shape2D,
+                    algorithm = algo2D,
+                    seed = seed,
+                    difficulty = difficulty,
+                    fillMode = fillMode
+                )
             }
             preview2D = built
             preview3D = null
         } else {
             val built = withContext(Dispatchers.Default) {
-                Arrows3DEngine.generateCustomLevel3D(matrixSize3D, matrixSize3D, matrixSize3D, shape3D, algo3D, seed)
+                Arrows3DEngine.generateCustomLevel3D(
+                    sizeX = matrixSize3D,
+                    sizeY = matrixSize3D,
+                    sizeZ = matrixSize3D,
+                    shape = shape3D,
+                    algorithm = algo3D,
+                    seed = seed,
+                    difficulty = difficulty,
+                    fillMode = fillMode
+                )
             }
             preview3D = built
             preview2D = null
@@ -733,7 +756,7 @@ private fun ArrowsMatrixLabTab(
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
@@ -752,6 +775,7 @@ private fun ArrowsMatrixLabTab(
 
                     if (metrics != null) {
                         MetricRow(strings.arrowsStatArrows, "${metrics.arrowCount}")
+                        MetricRow(strings.arrowsStatAvgLen, "%.1f".format(metrics.avgLength))
                         MetricRow(strings.arrowsStatDepth, "${metrics.dependencyDepth} waves")
                         MetricRow(strings.arrowsStatKeys, "${metrics.initialFreeCount}")
                         MetricRow(strings.arrowsStatDensity, "${(metrics.fillRatio * 100).toInt()}%")
@@ -816,6 +840,31 @@ private fun ArrowsMatrixLabTab(
             }
         }
 
+        // Difficulty (Arrow-per-Square Median & Lock Depth) selector
+        LabSectionLabel(strings.arrowsLabDifficulty)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            ArrowDifficulty.entries.forEach { d ->
+                LabOptionChip(strings.arrowDifficultyName(d), difficulty == d) { difficulty = d }
+            }
+        }
+
+        // Fill / Hollow Mode selector (Solid Fill vs Balanced vs Hollow Carved)
+        LabSectionLabel(strings.arrowsLabFillMode)
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            ArrowFillMode.entries.forEach { mode ->
+                LabOptionChip(
+                    label = strings.arrowFillModeName(mode),
+                    selected = fillMode == mode,
+                    modifier = Modifier.weight(1f)
+                ) { fillMode = mode }
+            }
+        }
+
         // Board Shape selector (20 2D shapes / 16 3D sculptures!)
         LabSectionLabel(strings.arrowsLabShape)
         Row(
@@ -873,9 +922,30 @@ private fun ArrowsMatrixLabTab(
             Button(
                 onClick = {
                     if (!is3D) {
-                        onPlayCustom2D(matrixSize2D, matrixSize2D, shape2D, algo2D, seed)
+                        onPlayCustom2D(
+                            Arrow2DCustomConfig(
+                                cols = matrixSize2D,
+                                rows = matrixSize2D,
+                                shape = shape2D,
+                                algorithm = algo2D,
+                                seed = seed,
+                                difficulty = difficulty,
+                                fillMode = fillMode
+                            )
+                        )
                     } else {
-                        onPlayCustom3D(matrixSize3D, matrixSize3D, matrixSize3D, shape3D, algo3D, seed)
+                        onPlayCustom3D(
+                            Arrow3DCustomConfig(
+                                sizeX = matrixSize3D,
+                                sizeY = matrixSize3D,
+                                sizeZ = matrixSize3D,
+                                shape = shape3D,
+                                algorithm = algo3D,
+                                seed = seed,
+                                difficulty = difficulty,
+                                fillMode = fillMode
+                            )
+                        )
                     }
                 },
                 shape = RoundedCornerShape(14.dp),
@@ -1073,7 +1143,7 @@ private fun Arrows3DCubeIllustration(modifier: Modifier = Modifier) {
 @Composable
 fun ArrowsGameScreen(
     levelNumber: Int,
-    customConfig: Triple<Pair<Int, Int>, Pair<ArrowBoardShape, ArrowGenAlgorithm>, Long>? = null,
+    customConfig: Arrow2DCustomConfig? = null,
     savedSession: SavedArrows2DSession? = null,
     onSaveSession: (SavedArrows2DSession?) -> Unit = {},
     onBack: () -> Unit,
@@ -1089,7 +1159,7 @@ fun ArrowsGameScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val levelKey = remember(levelNumber, customConfig) {
-        if (customConfig != null) "custom2d_${customConfig.first}_${customConfig.second}_${customConfig.third}"
+        if (customConfig != null) "custom2d_$customConfig"
         else "lvl2d_$levelNumber"
     }
 
@@ -1098,8 +1168,16 @@ fun ArrowsGameScreen(
     LaunchedEffect(levelKey) {
         levelState = withContext(Dispatchers.Default) {
             if (customConfig != null) {
-                val (dims, shapeAlgo, seed) = customConfig
-                ArrowsEngine.generateCustomLevel(dims.first, dims.second, shapeAlgo.first, shapeAlgo.second, seed, 0)
+                ArrowsEngine.generateCustomLevel(
+                    cols = customConfig.cols,
+                    rows = customConfig.rows,
+                    shape = customConfig.shape,
+                    algorithm = customConfig.algorithm,
+                    seed = customConfig.seed,
+                    levelNumber = 0,
+                    difficulty = customConfig.difficulty,
+                    fillMode = customConfig.fillMode
+                )
             } else {
                 ArrowsEngine.getLevel(levelNumber)
             }
@@ -1185,12 +1263,14 @@ fun ArrowsGameScreen(
                 rows = level.rows,
                 shape = level.shape,
                 algorithm = level.algorithm,
-                seed = customConfig?.third ?: 0L,
+                seed = customConfig?.seed ?: 0L,
                 clearedIds = cleared,
                 totalArrows = allArrowIds.size,
                 lives = curLives,
                 mistakes = curMistakes,
-                elapsedSeconds = curElapsed
+                elapsedSeconds = curElapsed,
+                difficulty = customConfig?.difficulty ?: ArrowDifficulty.MEDIUM,
+                fillMode = customConfig?.fillMode ?: ArrowFillMode.SOLID
             )
         )
     }
@@ -1824,7 +1904,7 @@ fun ArrowsGameScreen(
                 confirmButton = {
                     if (customConfig != null && onNewCustomSeed != null) {
                         Button(
-                            onClick = { onNewCustomSeed(customConfig.third + 7919L) },
+                            onClick = { onNewCustomSeed(customConfig.seed + 7919L) },
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(strings.arrowsLabNewPuzzle, color = Color.White)

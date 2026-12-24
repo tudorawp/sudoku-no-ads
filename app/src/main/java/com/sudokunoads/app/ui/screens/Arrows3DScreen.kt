@@ -46,6 +46,9 @@ import com.sudokunoads.app.engine.Arrows3DEngine
 import com.sudokunoads.app.engine.Point3F
 import com.sudokunoads.app.engine.SudokuEngine
 import com.sudokunoads.app.model.Arrow3DAlgorithm
+import com.sudokunoads.app.model.Arrow3DCustomConfig
+import com.sudokunoads.app.model.ArrowDifficulty
+import com.sudokunoads.app.model.ArrowFillMode
 import com.sudokunoads.app.model.ArrowLevel3D
 import com.sudokunoads.app.model.ArrowPath3D
 import com.sudokunoads.app.model.ArrowShape3D
@@ -125,7 +128,7 @@ private sealed class RenderPrim3D(val depth: Float) {
 @Composable
 fun Arrows3DGameScreen(
     levelNumber: Int,
-    customConfig: Triple<Triple<Int, Int, Int>, Pair<ArrowShape3D, Arrow3DAlgorithm>, Long>? = null,
+    customConfig: Arrow3DCustomConfig? = null,
     savedSession: SavedArrows3DSession? = null,
     onSaveSession: (SavedArrows3DSession?) -> Unit = {},
     onBack: () -> Unit,
@@ -141,7 +144,7 @@ fun Arrows3DGameScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val levelKey = remember(levelNumber, customConfig) {
-        if (customConfig != null) "custom_${customConfig.first}_${customConfig.second}_${customConfig.third}"
+        if (customConfig != null) "custom3d_$customConfig"
         else "lvl3d_$levelNumber"
     }
 
@@ -150,15 +153,16 @@ fun Arrows3DGameScreen(
     LaunchedEffect(levelKey) {
         levelState = withContext(Dispatchers.Default) {
             if (customConfig != null) {
-                val (dims, shapeAlgo, seed) = customConfig
                 Arrows3DEngine.generateCustomLevel3D(
-                    sizeX = dims.first,
-                    sizeY = dims.second,
-                    sizeZ = dims.third,
-                    shape = shapeAlgo.first,
-                    algorithm = shapeAlgo.second,
-                    seed = seed,
-                    levelNumber = 0
+                    sizeX = customConfig.sizeX,
+                    sizeY = customConfig.sizeY,
+                    sizeZ = customConfig.sizeZ,
+                    shape = customConfig.shape,
+                    algorithm = customConfig.algorithm,
+                    seed = customConfig.seed,
+                    levelNumber = 0,
+                    difficulty = customConfig.difficulty,
+                    fillMode = customConfig.fillMode
                 )
             } else {
                 Arrows3DEngine.getLevel3D(levelNumber)
@@ -255,12 +259,14 @@ fun Arrows3DGameScreen(
                 sizeZ = level.sizeZ,
                 shape = level.shape,
                 algorithm = level.algorithm,
-                seed = customConfig?.third ?: 0L,
+                seed = customConfig?.seed ?: 0L,
                 clearedIds = cleared,
                 totalArrows = allArrowIds.size,
                 lives = curLives,
                 mistakes = curMistakes,
-                elapsedSeconds = curElapsed
+                elapsedSeconds = curElapsed,
+                difficulty = customConfig?.difficulty ?: ArrowDifficulty.MEDIUM,
+                fillMode = customConfig?.fillMode ?: ArrowFillMode.SOLID
             )
         )
     }
@@ -1236,7 +1242,7 @@ fun Arrows3DGameScreen(
                 confirmButton = {
                     if (customConfig != null && onNewCustomSeed != null) {
                         Button(
-                            onClick = { onNewCustomSeed(customConfig.third + 104729L) },
+                            onClick = { onNewCustomSeed(customConfig.seed + 104729L) },
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Text(strings.arrowsLabNewPuzzle, color = Color.White)

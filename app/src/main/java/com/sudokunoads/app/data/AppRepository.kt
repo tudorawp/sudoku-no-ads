@@ -240,7 +240,11 @@ class AppRepository(context: Context) {
                 lives = o.optInt("lives", 3).coerceIn(1, 3),
                 mistakes = o.optInt("mistakes", 0).coerceAtLeast(0),
                 elapsedSeconds = o.optInt("elapsedSeconds", 0).coerceAtLeast(0),
-                savedAtMs = o.optLong("savedAtMs", System.currentTimeMillis())
+                savedAtMs = o.optLong("savedAtMs", System.currentTimeMillis()),
+                difficulty = runCatching { ArrowDifficulty.valueOf(o.optString("difficulty", ArrowDifficulty.MEDIUM.name)) }
+                    .getOrDefault(ArrowDifficulty.MEDIUM),
+                fillMode = runCatching { ArrowFillMode.valueOf(o.optString("fillMode", ArrowFillMode.SOLID.name)) }
+                    .getOrDefault(ArrowFillMode.SOLID)
             )
         }.getOrNull()
     }
@@ -264,6 +268,8 @@ class AppRepository(context: Context) {
             put("mistakes", session.mistakes)
             put("elapsedSeconds", session.elapsedSeconds)
             put("savedAtMs", session.savedAtMs)
+            put("difficulty", session.difficulty.name)
+            put("fillMode", session.fillMode.name)
         }
         prefs.edit().putString(KEY_ACTIVE_ARROWS_2D, o.toString()).apply()
     }
@@ -290,7 +296,11 @@ class AppRepository(context: Context) {
                 lives = o.optInt("lives", 3).coerceIn(1, 3),
                 mistakes = o.optInt("mistakes", 0).coerceAtLeast(0),
                 elapsedSeconds = o.optInt("elapsedSeconds", 0).coerceAtLeast(0),
-                savedAtMs = o.optLong("savedAtMs", System.currentTimeMillis())
+                savedAtMs = o.optLong("savedAtMs", System.currentTimeMillis()),
+                difficulty = runCatching { ArrowDifficulty.valueOf(o.optString("difficulty", ArrowDifficulty.MEDIUM.name)) }
+                    .getOrDefault(ArrowDifficulty.MEDIUM),
+                fillMode = runCatching { ArrowFillMode.valueOf(o.optString("fillMode", ArrowFillMode.SOLID.name)) }
+                    .getOrDefault(ArrowFillMode.SOLID)
             )
         }.getOrNull()
     }
@@ -315,6 +325,8 @@ class AppRepository(context: Context) {
             put("mistakes", session.mistakes)
             put("elapsedSeconds", session.elapsedSeconds)
             put("savedAtMs", session.savedAtMs)
+            put("difficulty", session.difficulty.name)
+            put("fillMode", session.fillMode.name)
         }
         prefs.edit().putString(KEY_ACTIVE_ARROWS_3D, o.toString()).apply()
     }

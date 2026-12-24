@@ -165,7 +165,7 @@ class Arrows3DEngineTest {
         assertFalse(
             campaignSession.matches(
                 0,
-                Triple(Triple(lvlA.sizeX, lvlA.sizeY, lvlA.sizeZ), lvlA.shape to lvlA.algorithm, 0L)
+                com.sudokunoads.app.model.Arrow3DCustomConfig(lvlA.sizeX, lvlA.sizeY, lvlA.sizeZ, lvlA.shape, lvlA.algorithm, 0L)
             )
         )
 
@@ -174,9 +174,18 @@ class Arrows3DEngineTest {
         val resumedLevel = lvlB.copy(arrows = lvlB.arrows.filter { it.id in remainingIds })
         assertNotNull("Resumed 3D board must remain completely solvable", Arrows3DEngine.solveOrder3D(resumedLevel))
 
-        val customConfig = Triple(Triple(6, 6, 6), ArrowShape3D.DNA_HELIX to Arrow3DAlgorithm.HELIX_SNAKES_3D, 9001L)
-        val customA = Arrows3DEngine.generateCustomLevel3D(6, 6, 6, ArrowShape3D.DNA_HELIX, Arrow3DAlgorithm.HELIX_SNAKES_3D, 9001L)
-        val customB = Arrows3DEngine.generateCustomLevel3D(6, 6, 6, ArrowShape3D.DNA_HELIX, Arrow3DAlgorithm.HELIX_SNAKES_3D, 9001L)
+        val customConfig = com.sudokunoads.app.model.Arrow3DCustomConfig(
+            sizeX = 6,
+            sizeY = 6,
+            sizeZ = 6,
+            shape = ArrowShape3D.DNA_HELIX,
+            algorithm = Arrow3DAlgorithm.HELIX_SNAKES_3D,
+            seed = 9001L,
+            difficulty = com.sudokunoads.app.model.ArrowDifficulty.EXPERT,
+            fillMode = com.sudokunoads.app.model.ArrowFillMode.HOLLOW
+        )
+        val customA = Arrows3DEngine.generateCustomLevel3D(6, 6, 6, ArrowShape3D.DNA_HELIX, Arrow3DAlgorithm.HELIX_SNAKES_3D, 9001L, 0, customConfig.difficulty, customConfig.fillMode)
+        val customB = Arrows3DEngine.generateCustomLevel3D(6, 6, 6, ArrowShape3D.DNA_HELIX, Arrow3DAlgorithm.HELIX_SNAKES_3D, 9001L, 0, customConfig.difficulty, customConfig.fillMode)
         assertEquals(customA.arrows.map { it.id }, customB.arrows.map { it.id })
 
         val customSession = com.sudokunoads.app.model.SavedArrows3DSession(
@@ -192,10 +201,38 @@ class Arrows3DEngineTest {
             totalArrows = customA.arrows.size,
             lives = 3,
             mistakes = 0,
-            elapsedSeconds = 27
+            elapsedSeconds = 27,
+            difficulty = customConfig.difficulty,
+            fillMode = customConfig.fillMode
         )
         assertTrue(customSession.matches(0, customConfig))
-        assertFalse(customSession.matches(0, customConfig.copy(third = 9002L)))
+        assertFalse(customSession.matches(0, customConfig.copy(seed = 9002L)))
+        assertFalse(customSession.matches(0, customConfig.copy(difficulty = com.sudokunoads.app.model.ArrowDifficulty.EASY)))
         assertFalse(customSession.matches(1, null))
+    }
+
+    @Test
+    fun fillModesAndDifficultyTiersProduceValidScaled3DPuzzles() {
+        val solid = Arrows3DEngine.generateCustomLevel3D(
+            6, 6, 6, ArrowShape3D.CUBE, Arrow3DAlgorithm.SHELL_LOCK_3D, 5150L,
+            difficulty = com.sudokunoads.app.model.ArrowDifficulty.HARD,
+            fillMode = com.sudokunoads.app.model.ArrowFillMode.SOLID
+        )
+        val hollow = Arrows3DEngine.generateCustomLevel3D(
+            6, 6, 6, ArrowShape3D.CUBE, Arrow3DAlgorithm.SHELL_LOCK_3D, 5150L,
+            difficulty = com.sudokunoads.app.model.ArrowDifficulty.HARD,
+            fillMode = com.sudokunoads.app.model.ArrowFillMode.HOLLOW
+        )
+        assertTrue(Arrows3DEngine.validateLevel3D(solid))
+        assertTrue(Arrows3DEngine.validateLevel3D(hollow))
+        assertNotNull("Hollow 3D mode on 6x6x6 cube must carve hollow activeCells mask", hollow.activeCells)
+        assertTrue("Hollow 3D cube (${hollow.activeCells!!.size}) must carve interior core (< 200)", hollow.activeCells!!.size < 200)
+
+        for (d in com.sudokunoads.app.model.ArrowDifficulty.entries) {
+            for (fm in com.sudokunoads.app.model.ArrowFillMode.entries) {
+                val lvl = Arrows3DEngine.generateCustomLevel3D(5, 5, 5, ArrowShape3D.SPHERE_3D, Arrow3DAlgorithm.BOTTLENECK_3D, 3333L, 0, d, fm)
+                assertTrue("3D D=$d FM=$fm must be valid & solvable", Arrows3DEngine.validateLevel3D(lvl))
+            }
+        }
     }
 }
