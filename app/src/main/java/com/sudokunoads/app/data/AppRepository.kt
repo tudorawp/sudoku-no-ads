@@ -217,6 +217,108 @@ class AppRepository(context: Context) {
         prefs.edit().putString(KEY_ARROWS_STATS, o.toString()).apply()
     }
 
+    // --- Active Arrows 2D / 3D Paused Sessions ---
+
+    fun loadActiveArrows2D(): SavedArrows2DSession? {
+        val raw = prefs.getString(KEY_ACTIVE_ARROWS_2D, null) ?: return null
+        return runCatching {
+            val o = JSONObject(raw)
+            val clearedArr = o.optJSONArray("clearedIds") ?: JSONArray()
+            val cleared = buildSet {
+                for (i in 0 until clearedArr.length()) add(clearedArr.getInt(i))
+            }
+            SavedArrows2DSession(
+                levelNumber = o.optInt("levelNumber", 0),
+                isCustom = o.optBoolean("isCustom", false),
+                cols = o.getInt("cols"),
+                rows = o.getInt("rows"),
+                shape = runCatching { ArrowBoardShape.valueOf(o.getString("shape")) }.getOrDefault(ArrowBoardShape.MATRIX),
+                algorithm = runCatching { ArrowGenAlgorithm.valueOf(o.getString("algorithm")) }.getOrDefault(ArrowGenAlgorithm.REVERSE_PEEL),
+                seed = o.optLong("seed", 0L),
+                clearedIds = cleared,
+                totalArrows = o.optInt("totalArrows", 1),
+                lives = o.optInt("lives", 3).coerceIn(1, 3),
+                mistakes = o.optInt("mistakes", 0).coerceAtLeast(0),
+                elapsedSeconds = o.optInt("elapsedSeconds", 0).coerceAtLeast(0),
+                savedAtMs = o.optLong("savedAtMs", System.currentTimeMillis())
+            )
+        }.getOrNull()
+    }
+
+    fun saveActiveArrows2D(session: SavedArrows2DSession?) {
+        if (session == null) {
+            prefs.edit().remove(KEY_ACTIVE_ARROWS_2D).apply()
+            return
+        }
+        val o = JSONObject().apply {
+            put("levelNumber", session.levelNumber)
+            put("isCustom", session.isCustom)
+            put("cols", session.cols)
+            put("rows", session.rows)
+            put("shape", session.shape.name)
+            put("algorithm", session.algorithm.name)
+            put("seed", session.seed)
+            put("clearedIds", JSONArray(session.clearedIds.sorted()))
+            put("totalArrows", session.totalArrows)
+            put("lives", session.lives)
+            put("mistakes", session.mistakes)
+            put("elapsedSeconds", session.elapsedSeconds)
+            put("savedAtMs", session.savedAtMs)
+        }
+        prefs.edit().putString(KEY_ACTIVE_ARROWS_2D, o.toString()).apply()
+    }
+
+    fun loadActiveArrows3D(): SavedArrows3DSession? {
+        val raw = prefs.getString(KEY_ACTIVE_ARROWS_3D, null) ?: return null
+        return runCatching {
+            val o = JSONObject(raw)
+            val clearedArr = o.optJSONArray("clearedIds") ?: JSONArray()
+            val cleared = buildSet {
+                for (i in 0 until clearedArr.length()) add(clearedArr.getInt(i))
+            }
+            SavedArrows3DSession(
+                levelNumber = o.optInt("levelNumber", 0),
+                isCustom = o.optBoolean("isCustom", false),
+                sizeX = o.getInt("sizeX"),
+                sizeY = o.getInt("sizeY"),
+                sizeZ = o.getInt("sizeZ"),
+                shape = runCatching { ArrowShape3D.valueOf(o.getString("shape")) }.getOrDefault(ArrowShape3D.CUBE),
+                algorithm = runCatching { Arrow3DAlgorithm.valueOf(o.getString("algorithm")) }.getOrDefault(Arrow3DAlgorithm.REVERSE_PEEL_3D),
+                seed = o.optLong("seed", 0L),
+                clearedIds = cleared,
+                totalArrows = o.optInt("totalArrows", 1),
+                lives = o.optInt("lives", 3).coerceIn(1, 3),
+                mistakes = o.optInt("mistakes", 0).coerceAtLeast(0),
+                elapsedSeconds = o.optInt("elapsedSeconds", 0).coerceAtLeast(0),
+                savedAtMs = o.optLong("savedAtMs", System.currentTimeMillis())
+            )
+        }.getOrNull()
+    }
+
+    fun saveActiveArrows3D(session: SavedArrows3DSession?) {
+        if (session == null) {
+            prefs.edit().remove(KEY_ACTIVE_ARROWS_3D).apply()
+            return
+        }
+        val o = JSONObject().apply {
+            put("levelNumber", session.levelNumber)
+            put("isCustom", session.isCustom)
+            put("sizeX", session.sizeX)
+            put("sizeY", session.sizeY)
+            put("sizeZ", session.sizeZ)
+            put("shape", session.shape.name)
+            put("algorithm", session.algorithm.name)
+            put("seed", session.seed)
+            put("clearedIds", JSONArray(session.clearedIds.sorted()))
+            put("totalArrows", session.totalArrows)
+            put("lives", session.lives)
+            put("mistakes", session.mistakes)
+            put("elapsedSeconds", session.elapsedSeconds)
+            put("savedAtMs", session.savedAtMs)
+        }
+        prefs.edit().putString(KEY_ACTIVE_ARROWS_3D, o.toString()).apply()
+    }
+
     // --- Active Sudoku Game ---
 
     fun loadActiveGame(): SudokuGameState? {
@@ -368,6 +470,8 @@ class AppRepository(context: Context) {
         private const val KEY_DAILY_BEST_TIME = "daily_best_time_v1"
         private const val KEY_DAILY_PERFECT = "daily_perfect_v1"
         private const val KEY_ARROWS_STATS = "arrows_stats_v1"
+        private const val KEY_ACTIVE_ARROWS_2D = "active_arrows_2d_v1"
+        private const val KEY_ACTIVE_ARROWS_3D = "active_arrows_3d_v1"
         private const val KEY_ACTIVE_GAME = "active_game_v1"
         private const val KEY_FAVORITES = "favorites_v1"
         private const val KEY_PRACTICE_COUNTS = "practice_counts_v1"

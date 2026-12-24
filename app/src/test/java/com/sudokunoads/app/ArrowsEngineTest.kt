@@ -158,4 +158,66 @@ class ArrowsEngineTest {
         }
         assertEquals(bodyLen, nudgeLen, 0.01f)
     }
+
+    @Test
+    fun saved2DSessionMatchesAndDeterministicResumePreservesSolvability() {
+        // Campaign level determinism + partial cleared restore
+        val lvlA = ArrowsEngine.getLevel(18)
+        val lvlB = ArrowsEngine.getLevel(18)
+        assertEquals(lvlA.arrows.map { it.id }, lvlB.arrows.map { it.id })
+
+        val solveOrder = ArrowsEngine.solveOrder(lvlA)!!
+        val halfCleared = solveOrder.take(solveOrder.size / 2).toSet()
+        val campaignSession = com.sudokunoads.app.model.SavedArrows2DSession(
+            levelNumber = 18,
+            isCustom = false,
+            cols = lvlA.cols,
+            rows = lvlA.rows,
+            shape = lvlA.shape,
+            algorithm = lvlA.algorithm,
+            seed = 0L,
+            clearedIds = halfCleared,
+            totalArrows = lvlA.arrows.size,
+            lives = 2,
+            mistakes = 1,
+            elapsedSeconds = 42
+        )
+        assertTrue(campaignSession.matches(18, null))
+        assertFalse(campaignSession.matches(19, null))
+        assertFalse(
+            campaignSession.matches(
+                0,
+                Triple(lvlA.cols to lvlA.rows, lvlA.shape to lvlA.algorithm, 0L)
+            )
+        )
+
+        val remainingIds = lvlB.arrows.map { it.id }.toSet() - campaignSession.clearedIds
+        assertTrue("Resumed board must still have at least one free arrow", ArrowsEngine.freeArrows(lvlB, remainingIds).isNotEmpty())
+        val resumedLevel = lvlB.copy(arrows = lvlB.arrows.filter { it.id in remainingIds })
+        assertNotNull("Resumed 2D board must remain completely solvable", ArrowsEngine.solveOrder(resumedLevel))
+
+        // Custom Matrix Lab session matching
+        val customConfig = Triple(12 to 12, ArrowBoardShape.STAR to ArrowGenAlgorithm.BOTTLENECK_LOCK, 7777L)
+        val customA = ArrowsEngine.generateCustomLevel(12, 12, ArrowBoardShape.STAR, ArrowGenAlgorithm.BOTTLENECK_LOCK, 7777L)
+        val customB = ArrowsEngine.generateCustomLevel(12, 12, ArrowBoardShape.STAR, ArrowGenAlgorithm.BOTTLENECK_LOCK, 7777L)
+        assertEquals(customA.arrows.map { it.id }, customB.arrows.map { it.id })
+
+        val customSession = com.sudokunoads.app.model.SavedArrows2DSession(
+            levelNumber = 0,
+            isCustom = true,
+            cols = 12,
+            rows = 12,
+            shape = ArrowBoardShape.STAR,
+            algorithm = ArrowGenAlgorithm.BOTTLENECK_LOCK,
+            seed = 7777L,
+            clearedIds = ArrowsEngine.solveOrder(customA)!!.take(4).toSet(),
+            totalArrows = customA.arrows.size,
+            lives = 3,
+            mistakes = 0,
+            elapsedSeconds = 19
+        )
+        assertTrue(customSession.matches(0, customConfig))
+        assertFalse(customSession.matches(0, customConfig.copy(third = 8888L)))
+        assertFalse(customSession.matches(1, null))
+    }
 }

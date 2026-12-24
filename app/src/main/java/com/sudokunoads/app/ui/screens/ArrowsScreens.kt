@@ -7,6 +7,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -16,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -42,9 +44,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.sudokunoads.app.engine.Arrows3DEngine
 import com.sudokunoads.app.engine.ArrowsEngine
 import com.sudokunoads.app.engine.Point3F
+import com.sudokunoads.app.engine.SudokuEngine
 import com.sudokunoads.app.model.Arrow3DAlgorithm
 import com.sudokunoads.app.model.ArrowBoardShape
 import com.sudokunoads.app.model.ArrowDir
@@ -54,6 +60,8 @@ import com.sudokunoads.app.model.ArrowLevel3D
 import com.sudokunoads.app.model.ArrowPath
 import com.sudokunoads.app.model.ArrowShape3D
 import com.sudokunoads.app.model.ArrowsStats
+import com.sudokunoads.app.model.SavedArrows2DSession
+import com.sudokunoads.app.model.SavedArrows3DSession
 import com.sudokunoads.app.ui.components.ArrowsCardIllustration
 import com.sudokunoads.app.ui.components.ConfettiOverlay
 import com.sudokunoads.app.ui.components.SoftCard
@@ -77,6 +85,12 @@ private enum class ArrowsHubTab { LEVELS_2D, SPACE_3D, MATRIX_LAB }
 @Composable
 fun ArrowsHubScreen(
     stats: ArrowsStats,
+    saved2D: SavedArrows2DSession? = null,
+    saved3D: SavedArrows3DSession? = null,
+    onResume2D: () -> Unit = {},
+    onDiscard2D: () -> Unit = {},
+    onResume3D: () -> Unit = {},
+    onDiscard3D: () -> Unit = {},
     onPlayLevel: (Int) -> Unit,
     onPlay3DLevel: (Int) -> Unit,
     onPlayCustom2D: (cols: Int, rows: Int, shape: ArrowBoardShape, algorithm: ArrowGenAlgorithm, seed: Long) -> Unit,
@@ -148,6 +162,9 @@ fun ArrowsHubScreen(
             ArrowsHubTab.LEVELS_2D -> {
                 Arrows2DLevelsTab(
                     stats = stats,
+                    saved2D = saved2D,
+                    onResume2D = onResume2D,
+                    onDiscard2D = onDiscard2D,
                     onPlayLevel = onPlayLevel,
                     modifier = Modifier.weight(1f)
                 )
@@ -155,12 +172,21 @@ fun ArrowsHubScreen(
             ArrowsHubTab.SPACE_3D -> {
                 Arrows3DLevelsTab(
                     stats = stats,
+                    saved3D = saved3D,
+                    onResume3D = onResume3D,
+                    onDiscard3D = onDiscard3D,
                     onPlay3DLevel = onPlay3DLevel,
                     modifier = Modifier.weight(1f)
                 )
             }
             ArrowsHubTab.MATRIX_LAB -> {
                 ArrowsMatrixLabTab(
+                    saved2D = saved2D?.takeIf { it.isCustom },
+                    saved3D = saved3D?.takeIf { it.isCustom },
+                    onResume2D = onResume2D,
+                    onDiscard2D = onDiscard2D,
+                    onResume3D = onResume3D,
+                    onDiscard3D = onDiscard3D,
                     onPlayCustom2D = onPlayCustom2D,
                     onPlayCustom3D = onPlayCustom3D,
                     modifier = Modifier.weight(1f)
@@ -201,8 +227,90 @@ private fun HubSegmentTab(
 }
 
 @Composable
+private fun ResumeSessionBanner(
+    title: String,
+    subtitle: String,
+    accentColor: Color,
+    onResume: () -> Unit,
+    onDiscard: () -> Unit
+) {
+    val strings = LocalStrings.current
+    SoftCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 18.dp,
+        elevation = 4.dp,
+        containerColor = accentColor.copy(alpha = 0.12f),
+        onClick = onResume
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(accentColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = strings.resume,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = 15.sp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = accentColor
+            ) {
+                Text(
+                    text = strings.resume,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+            IconButton(
+                onClick = onDiscard,
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = strings.dismiss,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun Arrows2DLevelsTab(
     stats: ArrowsStats,
+    saved2D: SavedArrows2DSession?,
+    onResume2D: () -> Unit,
+    onDiscard2D: () -> Unit,
     onPlayLevel: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -213,6 +321,22 @@ private fun Arrows2DLevelsTab(
     val levelList = remember(displayCount) { (1..displayCount).toList() }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        if (saved2D != null) {
+            val label = if (saved2D.isCustom) {
+                "${saved2D.cols}×${saved2D.rows} ${strings.shapeName(saved2D.shape)}"
+            } else {
+                "${strings.levelPrefix} ${saved2D.levelNumber} • ${strings.shapeName(saved2D.shape)}"
+            }
+            ResumeSessionBanner(
+                title = "${strings.arrowsResumeTitle} ($label)",
+                subtitle = "${saved2D.clearedIds.size}/${saved2D.totalArrows} ${strings.arrowsClearedLabel.lowercase()} • ${SudokuEngine.formatTime(saved2D.elapsedSeconds)}",
+                accentColor = MaterialTheme.colorScheme.primary,
+                onResume = onResume2D,
+                onDiscard = onDiscard2D
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+
         // Hero Continue Card
         Box(
             modifier = Modifier
@@ -332,6 +456,9 @@ private fun Arrows2DLevelsTab(
 @Composable
 private fun Arrows3DLevelsTab(
     stats: ArrowsStats,
+    saved3D: SavedArrows3DSession?,
+    onResume3D: () -> Unit,
+    onDiscard3D: () -> Unit,
     onPlay3DLevel: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -342,6 +469,22 @@ private fun Arrows3DLevelsTab(
     val levels3D = remember(displayCount) { (1..displayCount).toList() }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        if (saved3D != null) {
+            val label = if (saved3D.isCustom) {
+                "${saved3D.sizeX}×${saved3D.sizeY}×${saved3D.sizeZ} ${strings.shape3DName(saved3D.shape)}"
+            } else {
+                "3D #${saved3D.levelNumber} • ${strings.shape3DName(saved3D.shape)}"
+            }
+            ResumeSessionBanner(
+                title = "${strings.arrowsResumeTitle} ($label)",
+                subtitle = "${saved3D.clearedIds.size}/${saved3D.totalArrows} ${strings.arrowsClearedLabel.lowercase()} • ${SudokuEngine.formatTime(saved3D.elapsedSeconds)}",
+                accentColor = Color(0xFF1A7C8C),
+                onResume = onResume3D,
+                onDiscard = onDiscard3D
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+
         // 3D Hero Card
         Box(
             modifier = Modifier
@@ -465,6 +608,12 @@ private fun Arrows3DLevelsTab(
 
 @Composable
 private fun ArrowsMatrixLabTab(
+    saved2D: SavedArrows2DSession?,
+    saved3D: SavedArrows3DSession?,
+    onResume2D: () -> Unit,
+    onDiscard2D: () -> Unit,
+    onResume3D: () -> Unit,
+    onDiscard3D: () -> Unit,
     onPlayCustom2D: (cols: Int, rows: Int, shape: ArrowBoardShape, algorithm: ArrowGenAlgorithm, seed: Long) -> Unit,
     onPlayCustom3D: (sizeX: Int, sizeY: Int, sizeZ: Int, shape: ArrowShape3D, algorithm: Arrow3DAlgorithm, seed: Long) -> Unit,
     modifier: Modifier = Modifier
@@ -504,7 +653,6 @@ private fun ArrowsMatrixLabTab(
 
     LaunchedEffect(is3D, matrixSize2D, shape2D, algo2D, matrixSize3D, shape3D, algo3D, seed) {
         isPreviewBusy = true
-        // Tiny debounce so dragging the 4..100 or 3..36 slider stays silky smooth
         delay(90L)
         if (!is3D) {
             val built = withContext(Dispatchers.Default) {
@@ -531,6 +679,24 @@ private fun ArrowsMatrixLabTab(
             .padding(bottom = 26.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp)
     ) {
+        if (!is3D && saved2D != null) {
+            ResumeSessionBanner(
+                title = "${saved2D.cols}×${saved2D.rows} ${strings.shapeName(saved2D.shape)}",
+                subtitle = "${saved2D.clearedIds.size}/${saved2D.totalArrows} ${strings.arrowsClearedLabel.lowercase()} • ${SudokuEngine.formatTime(saved2D.elapsedSeconds)}",
+                accentColor = MaterialTheme.colorScheme.primary,
+                onResume = onResume2D,
+                onDiscard = onDiscard2D
+            )
+        } else if (is3D && saved3D != null) {
+            ResumeSessionBanner(
+                title = "${saved3D.sizeX}×${saved3D.sizeY}×${saved3D.sizeZ} ${strings.shape3DName(saved3D.shape)}",
+                subtitle = "${saved3D.clearedIds.size}/${saved3D.totalArrows} ${strings.arrowsClearedLabel.lowercase()} • ${SudokuEngine.formatTime(saved3D.elapsedSeconds)}",
+                accentColor = Color(0xFF1A7C8C),
+                onResume = onResume3D,
+                onDiscard = onDiscard3D
+            )
+        }
+
         // Live Algorithmic Preview Card + Real-time Complexity Metrics
         SoftCard(cornerRadius = 20.dp, elevation = 4.dp) {
             Row(
@@ -908,6 +1074,8 @@ private fun Arrows3DCubeIllustration(modifier: Modifier = Modifier) {
 fun ArrowsGameScreen(
     levelNumber: Int,
     customConfig: Triple<Pair<Int, Int>, Pair<ArrowBoardShape, ArrowGenAlgorithm>, Long>? = null,
+    savedSession: SavedArrows2DSession? = null,
+    onSaveSession: (SavedArrows2DSession?) -> Unit = {},
     onBack: () -> Unit,
     onNextLevel: (Int) -> Unit,
     onNewCustomSeed: ((Long) -> Unit)? = null,
@@ -918,6 +1086,7 @@ fun ArrowsGameScreen(
 ) {
     val strings = LocalStrings.current
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val levelKey = remember(levelNumber, customConfig) {
         if (customConfig != null) "custom2d_${customConfig.first}_${customConfig.second}_${customConfig.third}"
@@ -954,15 +1123,29 @@ fun ArrowsGameScreen(
         return
     }
 
-    var remainingIds by remember(levelKey) { mutableStateOf(level.arrows.map { it.id }.toSet()) }
+    val allArrowIds = remember(levelKey) { level.arrows.map { it.id }.toSet() }
+    val matchingSaved = remember(levelKey) {
+        savedSession?.takeIf {
+            it.matches(levelNumber, customConfig) &&
+                it.lives > 0 &&
+                it.clearedIds.size < allArrowIds.size
+        }
+    }
+
+    var remainingIds by remember(levelKey) {
+        mutableStateOf(
+            if (matchingSaved != null) allArrowIds - matchingSaved.clearedIds else allArrowIds
+        )
+    }
     val exitingAnims = remember(levelKey) { mutableStateMapOf<Int, Animatable<Float, AnimationVector1D>>() }
     val blockedAnims = remember(levelKey) { mutableStateMapOf<Int, Animatable<Float, AnimationVector1D>>() }
     var flashBlockerId by remember(levelKey) { mutableStateOf<Int?>(null) }
 
     var hintedArrowId by remember(levelKey) { mutableStateOf<Int?>(null) }
-    var lives by remember(levelKey) { mutableIntStateOf(3) }
-    var mistakes by remember(levelKey) { mutableIntStateOf(0) }
-    var elapsedSeconds by remember(levelKey) { mutableIntStateOf(0) }
+    var lives by remember(levelKey) { mutableIntStateOf(matchingSaved?.lives ?: 3) }
+    var mistakes by remember(levelKey) { mutableIntStateOf(matchingSaved?.mistakes ?: 0) }
+    var elapsedSeconds by remember(levelKey) { mutableIntStateOf(matchingSaved?.elapsedSeconds ?: 0) }
+    var isPaused by remember(levelKey) { mutableStateOf(false) }
     var isWon by remember(levelKey) { mutableStateOf(false) }
     var isLost by remember(levelKey) { mutableStateOf(false) }
     var statusToast by remember(levelKey) { mutableStateOf<String?>(null) }
@@ -981,10 +1164,61 @@ fun ArrowsGameScreen(
     val hintBlue = MaterialTheme.colorScheme.primary
     val slitherEasing = remember { CubicBezierEasing(0.32f, 0.0f, 0.62f, 1.0f) }
 
-    LaunchedEffect(levelKey, isWon, isLost) {
-        while (!isWon && !isLost) {
+    fun persistProgress(
+        rem: Set<Int> = remainingIds,
+        curLives: Int = lives,
+        curMistakes: Int = mistakes,
+        curElapsed: Int = elapsedSeconds,
+        force: Boolean = false
+    ) {
+        if (isWon || isLost || rem.isEmpty() || curLives <= 0) {
+            onSaveSession(null)
+            return
+        }
+        val cleared = allArrowIds - rem
+        if (!force && cleared.isEmpty() && curMistakes == 0 && curElapsed < 3) return
+        onSaveSession(
+            SavedArrows2DSession(
+                levelNumber = levelNumber,
+                isCustom = customConfig != null,
+                cols = level.cols,
+                rows = level.rows,
+                shape = level.shape,
+                algorithm = level.algorithm,
+                seed = customConfig?.third ?: 0L,
+                clearedIds = cleared,
+                totalArrows = allArrowIds.size,
+                lives = curLives,
+                mistakes = curMistakes,
+                elapsedSeconds = curElapsed
+            )
+        )
+    }
+
+    // Auto-pause & save when app goes to background, and save when leaving the screen!
+    DisposableEffect(lifecycleOwner, levelKey) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE && !isWon && !isLost) {
+                isPaused = true
+                persistProgress(force = remainingIds.size < allArrowIds.size || mistakes > 0 || elapsedSeconds >= 3)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (!isWon && !isLost && remainingIds.isNotEmpty() && lives > 0) {
+                persistProgress()
+            }
+        }
+    }
+
+    LaunchedEffect(levelKey, isPaused, isWon, isLost) {
+        while (!isPaused && !isWon && !isLost) {
             delay(1000L)
             elapsedSeconds++
+            if (elapsedSeconds % 5 == 0) {
+                persistProgress(curElapsed = elapsedSeconds)
+            }
         }
     }
 
@@ -1003,7 +1237,7 @@ fun ArrowsGameScreen(
     }
 
     fun resetLevel() {
-        remainingIds = level.arrows.map { it.id }.toSet()
+        remainingIds = allArrowIds
         exitingAnims.clear()
         blockedAnims.clear()
         flashBlockerId = null
@@ -1011,15 +1245,17 @@ fun ArrowsGameScreen(
         lives = 3
         mistakes = 0
         elapsedSeconds = 0
+        isPaused = false
         isWon = false
         isLost = false
         statusToast = null
         scale = 1f
         pan = Offset.Zero
+        onSaveSession(null)
     }
 
     fun handleArrowTap(arrow: ArrowPath) {
-        if (isWon || isLost || arrow.id !in remainingIds) return
+        if (isPaused || isWon || isLost || arrow.id !in remainingIds) return
         val blocker = ArrowsEngine.findBlocker(level, arrow.id, remainingIds)
         if (blocker == null) {
             hintedArrowId = null
@@ -1036,7 +1272,12 @@ fun ArrowsGameScreen(
             val durationMs = (totalTravel * 52f).toInt().coerceIn(500, 1250)
 
             val allCleared = updated.isEmpty()
-            if (allCleared) onWinFeedback()
+            if (allCleared) {
+                onSaveSession(null)
+                onWinFeedback()
+            } else {
+                persistProgress(rem = updated, force = true)
+            }
             scope.launch {
                 anim.animateTo(1f, tween(durationMs, easing = slitherEasing))
                 exitingAnims.remove(arrow.id)
@@ -1048,11 +1289,18 @@ fun ArrowsGameScreen(
             }
         } else {
             if (arrow.id in blockedAnims) return
-            mistakes++
-            lives = (lives - 1).coerceAtLeast(0)
+            val newMistakes = mistakes + 1
+            val newLives = (lives - 1).coerceAtLeast(0)
+            mistakes = newMistakes
+            lives = newLives
             flashBlockerId = blocker
             statusToast = strings.arrowsBlocked
             onBlockedFeedback()
+            if (newLives <= 0) {
+                onSaveSession(null)
+            } else {
+                persistProgress(curLives = newLives, curMistakes = newMistakes, force = true)
+            }
             val anim = Animatable(0f)
             blockedAnims[arrow.id] = anim
             scope.launch {
@@ -1079,20 +1327,57 @@ fun ArrowsGameScreen(
             TopBackBar(
                 title = if (customConfig != null) strings.arrowsLabTitle.substringBefore(" ") else strings.levelPrefix,
                 accentTitlePart = headerAccent,
-                onBack = onBack,
+                onBack = {
+                    persistProgress()
+                    onBack()
+                },
                 actions = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(end = 6.dp)
                     ) {
-                        repeat(3) { i ->
+                        Text(
+                            text = SudokuEngine.formatTime(elapsedSeconds),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = SerifFont,
+                                fontSize = 13.5.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), CircleShape)
+                                .clickable {
+                                    if (!isWon && !isLost) {
+                                        val next = !isPaused
+                                        isPaused = next
+                                        if (next) persistProgress(force = true)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(
-                                imageVector = Icons.Rounded.Favorite,
-                                contentDescription = null,
-                                tint = if (i < lives) AccentRed else MaterialTheme.colorScheme.outlineVariant,
-                                modifier = Modifier.size(18.dp)
+                                imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                contentDescription = strings.paused,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
                             )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            repeat(3) { i ->
+                                Icon(
+                                    imageVector = Icons.Rounded.Favorite,
+                                    contentDescription = null,
+                                    tint = if (i < lives) AccentRed else MaterialTheme.colorScheme.outlineVariant,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1415,6 +1700,31 @@ fun ArrowsGameScreen(
                         )
                     }
                 }
+
+                if (isPaused && !isWon && !isLost) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                            .clickable { isPaused = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Rounded.PauseCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                                modifier = Modifier.size(62.dp)
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = strings.paused,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                }
             }
 
             // Bottom control bar: Progress counter, Reset, Hint
@@ -1438,7 +1748,10 @@ fun ArrowsGameScreen(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilledTonalIconButton(onClick = { resetLevel() }) {
+                    FilledTonalIconButton(
+                        onClick = { resetLevel() },
+                        enabled = !isPaused
+                    ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = strings.arrowsReset)
                     }
                     FilledTonalButton(
@@ -1449,6 +1762,7 @@ fun ArrowsGameScreen(
                                 statusToast = strings.arrowsHintFree
                             }
                         },
+                        enabled = !isPaused,
                         shape = RoundedCornerShape(50)
                     ) {
                         Icon(Icons.Rounded.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1460,6 +1774,35 @@ fun ArrowsGameScreen(
         }
 
         ConfettiOverlay(triggerKey = confettiTrigger)
+
+        // Pause dialog (matches Sudoku!)
+        if (isPaused && !isWon && !isLost) {
+            AlertDialog(
+                onDismissRequest = { isPaused = false },
+                containerColor = MaterialTheme.colorScheme.surface,
+                title = { Text(strings.paused, style = MaterialTheme.typography.headlineMedium) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${level.cols}×${level.rows} ${strings.shapeName(level.shape)} • ${SudokuEngine.formatTime(elapsedSeconds)}")
+                        Text("${strings.arrowsClearedLabel}: ${level.arrows.size - remainingIds.size}/${level.arrows.size} • ${strings.mistakes}: $mistakes")
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { isPaused = false }, shape = RoundedCornerShape(12.dp)) {
+                        Text(strings.resume, color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { resetLevel() }) { Text(strings.restart) }
+                        TextButton(onClick = {
+                            persistProgress(force = true)
+                            onBack()
+                        }) { Text(strings.exit) }
+                    }
+                }
+            )
+        }
 
         if (isWon) {
             AlertDialog(

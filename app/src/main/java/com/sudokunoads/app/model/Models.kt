@@ -459,6 +459,74 @@ data class ArrowsStats(
     val customLevelsSolved: Int = 0
 )
 
+/** Saved in-progress 2D Arrows session (supports both campaign levels and custom Matrix Lab runs). */
+data class SavedArrows2DSession(
+    val levelNumber: Int,
+    val isCustom: Boolean,
+    val cols: Int,
+    val rows: Int,
+    val shape: ArrowBoardShape,
+    val algorithm: ArrowGenAlgorithm,
+    val seed: Long,
+    val clearedIds: Set<Int>,
+    val totalArrows: Int,
+    val lives: Int,
+    val mistakes: Int,
+    val elapsedSeconds: Int,
+    val savedAtMs: Long = System.currentTimeMillis()
+) {
+    fun matches(
+        levelNumber: Int,
+        customConfig: Triple<Pair<Int, Int>, Pair<ArrowBoardShape, ArrowGenAlgorithm>, Long>?
+    ): Boolean {
+        return if (customConfig != null) {
+            isCustom &&
+                cols == customConfig.first.first &&
+                rows == customConfig.first.second &&
+                shape == customConfig.second.first &&
+                algorithm == customConfig.second.second &&
+                seed == customConfig.third
+        } else {
+            !isCustom && this.levelNumber == levelNumber
+        }
+    }
+}
+
+/** Saved in-progress 3D Arrows session (supports both 3D campaign levels and custom 3D Matrix Lab runs). */
+data class SavedArrows3DSession(
+    val levelNumber: Int,
+    val isCustom: Boolean,
+    val sizeX: Int,
+    val sizeY: Int,
+    val sizeZ: Int,
+    val shape: ArrowShape3D,
+    val algorithm: Arrow3DAlgorithm,
+    val seed: Long,
+    val clearedIds: Set<Int>,
+    val totalArrows: Int,
+    val lives: Int,
+    val mistakes: Int,
+    val elapsedSeconds: Int,
+    val savedAtMs: Long = System.currentTimeMillis()
+) {
+    fun matches(
+        levelNumber: Int,
+        customConfig: Triple<Triple<Int, Int, Int>, Pair<ArrowShape3D, Arrow3DAlgorithm>, Long>?
+    ): Boolean {
+        return if (customConfig != null) {
+            isCustom &&
+                sizeX == customConfig.first.first &&
+                sizeY == customConfig.first.second &&
+                sizeZ == customConfig.first.third &&
+                shape == customConfig.second.first &&
+                algorithm == customConfig.second.second &&
+                seed == customConfig.third
+        } else {
+            !isCustom && this.levelNumber == levelNumber
+        }
+    }
+}
+
 // --- Strategies Learning models ---
 
 enum class StrategyTier { BEGINNER, INTERMEDIATE, ADVANCED }

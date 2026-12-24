@@ -193,7 +193,9 @@ data class AppStrings(
     val arrowsStatKeys: String,
     val arrowsStatDensity: String,
     val arrowsColorToggle: String,
-    val arrows3DDone: String
+    val arrows3DDone: String,
+    val arrowsResumeTitle: String,
+    val arrowsClearedLabel: String
 ) {
     fun difficultyName(d: Difficulty): String = when (d) {
         Difficulty.BEGINNER -> if (isRo) "Începător" else "Beginner"
@@ -458,7 +460,9 @@ private val EnStrings = AppStrings(
     arrowsStatKeys = "Free Keys",
     arrowsStatDensity = "Fill",
     arrowsColorToggle = "Colors",
-    arrows3DDone = "3D Solved"
+    arrows3DDone = "3D Solved",
+    arrowsResumeTitle = "Continue Paused Game",
+    arrowsClearedLabel = "Cleared"
 )
 
 private val RoStrings = AppStrings(
@@ -647,7 +651,9 @@ private val RoStrings = AppStrings(
     arrowsStatKeys = "Chei libere",
     arrowsStatDensity = "Umplere",
     arrowsColorToggle = "Culori",
-    arrows3DDone = "3D rezolvate"
+    arrows3DDone = "3D rezolvate",
+    arrowsResumeTitle = "Continuă jocul salvat",
+    arrowsClearedLabel = "Eliberate"
 )
 
 fun resolveStrings(lang: AppLanguage): AppStrings {

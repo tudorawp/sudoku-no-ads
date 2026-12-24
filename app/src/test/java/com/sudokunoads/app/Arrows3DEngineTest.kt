@@ -136,4 +136,66 @@ class Arrows3DEngineTest {
         assertEquals(0f, mid.headDir.z, 0.001f)
         assertTrue("3D snake should preserve bends mid-slither", mid.points.size >= 4)
     }
+
+    @Test
+    fun saved3DSessionMatchesAndDeterministicResumePreservesSolvability() {
+        val lvlA = Arrows3DEngine.getLevel3D(7)
+        val lvlB = Arrows3DEngine.getLevel3D(7)
+        assertEquals(lvlA.arrows.map { it.id }, lvlB.arrows.map { it.id })
+
+        val solveOrder = Arrows3DEngine.solveOrder3D(lvlA)!!
+        val halfCleared = solveOrder.take(solveOrder.size / 2).toSet()
+        val campaignSession = com.sudokunoads.app.model.SavedArrows3DSession(
+            levelNumber = 7,
+            isCustom = false,
+            sizeX = lvlA.sizeX,
+            sizeY = lvlA.sizeY,
+            sizeZ = lvlA.sizeZ,
+            shape = lvlA.shape,
+            algorithm = lvlA.algorithm,
+            seed = 0L,
+            clearedIds = halfCleared,
+            totalArrows = lvlA.arrows.size,
+            lives = 2,
+            mistakes = 1,
+            elapsedSeconds = 65
+        )
+        assertTrue(campaignSession.matches(7, null))
+        assertFalse(campaignSession.matches(8, null))
+        assertFalse(
+            campaignSession.matches(
+                0,
+                Triple(Triple(lvlA.sizeX, lvlA.sizeY, lvlA.sizeZ), lvlA.shape to lvlA.algorithm, 0L)
+            )
+        )
+
+        val remainingIds = lvlB.arrows.map { it.id }.toSet() - campaignSession.clearedIds
+        assertTrue("Resumed 3D board must have at least one free arrow", Arrows3DEngine.freeArrows3D(lvlB, remainingIds).isNotEmpty())
+        val resumedLevel = lvlB.copy(arrows = lvlB.arrows.filter { it.id in remainingIds })
+        assertNotNull("Resumed 3D board must remain completely solvable", Arrows3DEngine.solveOrder3D(resumedLevel))
+
+        val customConfig = Triple(Triple(6, 6, 6), ArrowShape3D.DNA_HELIX to Arrow3DAlgorithm.HELIX_SNAKES_3D, 9001L)
+        val customA = Arrows3DEngine.generateCustomLevel3D(6, 6, 6, ArrowShape3D.DNA_HELIX, Arrow3DAlgorithm.HELIX_SNAKES_3D, 9001L)
+        val customB = Arrows3DEngine.generateCustomLevel3D(6, 6, 6, ArrowShape3D.DNA_HELIX, Arrow3DAlgorithm.HELIX_SNAKES_3D, 9001L)
+        assertEquals(customA.arrows.map { it.id }, customB.arrows.map { it.id })
+
+        val customSession = com.sudokunoads.app.model.SavedArrows3DSession(
+            levelNumber = 0,
+            isCustom = true,
+            sizeX = 6,
+            sizeY = 6,
+            sizeZ = 6,
+            shape = ArrowShape3D.DNA_HELIX,
+            algorithm = Arrow3DAlgorithm.HELIX_SNAKES_3D,
+            seed = 9001L,
+            clearedIds = Arrows3DEngine.solveOrder3D(customA)!!.take(3).toSet(),
+            totalArrows = customA.arrows.size,
+            lives = 3,
+            mistakes = 0,
+            elapsedSeconds = 27
+        )
+        assertTrue(customSession.matches(0, customConfig))
+        assertFalse(customSession.matches(0, customConfig.copy(third = 9002L)))
+        assertFalse(customSession.matches(1, null))
+    }
 }

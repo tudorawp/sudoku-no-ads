@@ -54,6 +54,8 @@ private fun SudokuAppRoot() {
     var dailyBestTime by remember { mutableStateOf(repo.loadDailyBestTime()) }
     var dailyPerfectWins by remember { mutableStateOf(repo.loadDailyPerfectWins()) }
     var arrowsStats by remember { mutableStateOf(repo.loadArrowsStats()) }
+    var savedArrows2D by remember { mutableStateOf(repo.loadActiveArrows2D()) }
+    var savedArrows3D by remember { mutableStateOf(repo.loadActiveArrows3D()) }
     var favorites by remember { mutableStateOf(repo.loadFavorites()) }
     var practiceCounts by remember { mutableStateOf(repo.loadPracticeCounts()) }
     var activeGame by remember { mutableStateOf(repo.loadActiveGame()) }
@@ -445,6 +447,36 @@ private fun SudokuAppRoot() {
                             BottomTab.ARROWS -> {
                                 ArrowsHubScreen(
                                     stats = arrowsStats,
+                                    saved2D = savedArrows2D,
+                                    saved3D = savedArrows3D,
+                                    onResume2D = {
+                                        val s = savedArrows2D
+                                        if (s != null) {
+                                            if (s.isCustom) {
+                                                navigateTo(AppRoute.ArrowsCustomGame(s.cols, s.rows, s.shape, s.algorithm, s.seed))
+                                            } else {
+                                                navigateTo(AppRoute.ArrowsGame(s.levelNumber))
+                                            }
+                                        }
+                                    },
+                                    onDiscard2D = {
+                                        savedArrows2D = null
+                                        repo.saveActiveArrows2D(null)
+                                    },
+                                    onResume3D = {
+                                        val s = savedArrows3D
+                                        if (s != null) {
+                                            if (s.isCustom) {
+                                                navigateTo(AppRoute.Arrows3DCustomGame(s.sizeX, s.sizeY, s.sizeZ, s.shape, s.algorithm, s.seed))
+                                            } else {
+                                                navigateTo(AppRoute.Arrows3DGame(s.levelNumber))
+                                            }
+                                        }
+                                    },
+                                    onDiscard3D = {
+                                        savedArrows3D = null
+                                        repo.saveActiveArrows3D(null)
+                                    },
                                     onPlayLevel = { levelNum ->
                                         navigateTo(AppRoute.ArrowsGame(levelNum))
                                     },
@@ -709,6 +741,11 @@ private fun SudokuAppRoot() {
                         is AppRoute.ArrowsGame -> {
                             ArrowsGameScreen(
                                 levelNumber = route.levelNumber,
+                                savedSession = savedArrows2D,
+                                onSaveSession = { s ->
+                                    savedArrows2D = s
+                                    repo.saveActiveArrows2D(s)
+                                },
                                 onBack = { popBack() },
                                 onNextLevel = { nextNum ->
                                     backStack[backStack.lastIndex] = AppRoute.ArrowsGame(nextNum)
@@ -741,6 +778,11 @@ private fun SudokuAppRoot() {
                             ArrowsGameScreen(
                                 levelNumber = 0,
                                 customConfig = Triple(route.cols to route.rows, route.shape to route.algorithm, route.seed),
+                                savedSession = savedArrows2D,
+                                onSaveSession = { s ->
+                                    savedArrows2D = s
+                                    repo.saveActiveArrows2D(s)
+                                },
                                 onBack = { popBack() },
                                 onNextLevel = {},
                                 onNewCustomSeed = { nextSeed ->
@@ -770,6 +812,11 @@ private fun SudokuAppRoot() {
                         is AppRoute.Arrows3DGame -> {
                             Arrows3DGameScreen(
                                 levelNumber = route.levelNumber,
+                                savedSession = savedArrows3D,
+                                onSaveSession = { s ->
+                                    savedArrows3D = s
+                                    repo.saveActiveArrows3D(s)
+                                },
                                 onBack = { popBack() },
                                 onNextLevel = { nextNum ->
                                     backStack[backStack.lastIndex] = AppRoute.Arrows3DGame(nextNum)
@@ -805,6 +852,11 @@ private fun SudokuAppRoot() {
                                     route.shape to route.algorithm,
                                     route.seed
                                 ),
+                                savedSession = savedArrows3D,
+                                onSaveSession = { s ->
+                                    savedArrows3D = s
+                                    repo.saveActiveArrows3D(s)
+                                },
                                 onBack = { popBack() },
                                 onNextLevel = {},
                                 onNewCustomSeed = { nextSeed ->

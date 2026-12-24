@@ -7,6 +7,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -16,6 +17,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -37,12 +39,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.sudokunoads.app.engine.Arrows3DEngine
 import com.sudokunoads.app.engine.Point3F
+import com.sudokunoads.app.engine.SudokuEngine
 import com.sudokunoads.app.model.Arrow3DAlgorithm
 import com.sudokunoads.app.model.ArrowLevel3D
 import com.sudokunoads.app.model.ArrowPath3D
 import com.sudokunoads.app.model.ArrowShape3D
+import com.sudokunoads.app.model.SavedArrows3DSession
 import com.sudokunoads.app.ui.components.ConfettiOverlay
 import com.sudokunoads.app.ui.components.TopBackBar
 import com.sudokunoads.app.ui.i18n.LocalStrings
@@ -119,6 +126,8 @@ private sealed class RenderPrim3D(val depth: Float) {
 fun Arrows3DGameScreen(
     levelNumber: Int,
     customConfig: Triple<Triple<Int, Int, Int>, Pair<ArrowShape3D, Arrow3DAlgorithm>, Long>? = null,
+    savedSession: SavedArrows3DSession? = null,
+    onSaveSession: (SavedArrows3DSession?) -> Unit = {},
     onBack: () -> Unit,
     onNextLevel: (Int) -> Unit,
     onNewCustomSeed: ((Long) -> Unit)? = null,
@@ -129,6 +138,7 @@ fun Arrows3DGameScreen(
 ) {
     val strings = LocalStrings.current
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val levelKey = remember(levelNumber, customConfig) {
         if (customConfig != null) "custom_${customConfig.first}_${customConfig.second}_${customConfig.third}"
@@ -173,15 +183,29 @@ fun Arrows3DGameScreen(
         return
     }
 
-    var remainingIds by remember(levelKey) { mutableStateOf(level.arrows.map { it.id }.toSet()) }
+    val allArrowIds = remember(levelKey) { level.arrows.map { it.id }.toSet() }
+    val matchingSaved = remember(levelKey) {
+        savedSession?.takeIf {
+            it.matches(levelNumber, customConfig) &&
+                it.lives > 0 &&
+                it.clearedIds.size < allArrowIds.size
+        }
+    }
+
+    var remainingIds by remember(levelKey) {
+        mutableStateOf(
+            if (matchingSaved != null) allArrowIds - matchingSaved.clearedIds else allArrowIds
+        )
+    }
     val exitingAnims = remember(levelKey) { mutableStateMapOf<Int, Animatable<Float, AnimationVector1D>>() }
     val blockedAnims = remember(levelKey) { mutableStateMapOf<Int, Animatable<Float, AnimationVector1D>>() }
     var flashBlockerId by remember(levelKey) { mutableStateOf<Int?>(null) }
 
     var hintedArrowId by remember(levelKey) { mutableStateOf<Int?>(null) }
-    var lives by remember(levelKey) { mutableIntStateOf(3) }
-    var mistakes by remember(levelKey) { mutableIntStateOf(0) }
-    var elapsedSeconds by remember(levelKey) { mutableIntStateOf(0) }
+    var lives by remember(levelKey) { mutableIntStateOf(matchingSaved?.lives ?: 3) }
+    var mistakes by remember(levelKey) { mutableIntStateOf(matchingSaved?.mistakes ?: 0) }
+    var elapsedSeconds by remember(levelKey) { mutableIntStateOf(matchingSaved?.elapsedSeconds ?: 0) }
+    var isPaused by remember(levelKey) { mutableStateOf(false) }
     var isWon by remember(levelKey) { mutableStateOf(false) }
     var isLost by remember(levelKey) { mutableStateOf(false) }
     var statusToast by remember(levelKey) { mutableStateOf<String?>(null) }
@@ -209,10 +233,62 @@ fun Arrows3DGameScreen(
     val hintBlue = MaterialTheme.colorScheme.primary
     val slitherEasing = remember { CubicBezierEasing(0.32f, 0.0f, 0.62f, 1.0f) }
 
-    LaunchedEffect(levelKey, isWon, isLost) {
-        while (!isWon && !isLost) {
+    fun persistProgress(
+        rem: Set<Int> = remainingIds,
+        curLives: Int = lives,
+        curMistakes: Int = mistakes,
+        curElapsed: Int = elapsedSeconds,
+        force: Boolean = false
+    ) {
+        if (isWon || isLost || rem.isEmpty() || curLives <= 0) {
+            onSaveSession(null)
+            return
+        }
+        val cleared = allArrowIds - rem
+        if (!force && cleared.isEmpty() && curMistakes == 0 && curElapsed < 3) return
+        onSaveSession(
+            SavedArrows3DSession(
+                levelNumber = levelNumber,
+                isCustom = customConfig != null,
+                sizeX = level.sizeX,
+                sizeY = level.sizeY,
+                sizeZ = level.sizeZ,
+                shape = level.shape,
+                algorithm = level.algorithm,
+                seed = customConfig?.third ?: 0L,
+                clearedIds = cleared,
+                totalArrows = allArrowIds.size,
+                lives = curLives,
+                mistakes = curMistakes,
+                elapsedSeconds = curElapsed
+            )
+        )
+    }
+
+    // Auto-pause & save when app goes to background, and save on leaving the screen!
+    DisposableEffect(lifecycleOwner, levelKey) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE && !isWon && !isLost) {
+                isPaused = true
+                persistProgress(force = remainingIds.size < allArrowIds.size || mistakes > 0 || elapsedSeconds >= 3)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (!isWon && !isLost && remainingIds.isNotEmpty() && lives > 0) {
+                persistProgress()
+            }
+        }
+    }
+
+    LaunchedEffect(levelKey, isPaused, isWon, isLost) {
+        while (!isPaused && !isWon && !isLost) {
             delay(1000L)
             elapsedSeconds++
+            if (elapsedSeconds % 5 == 0) {
+                persistProgress(curElapsed = elapsedSeconds)
+            }
         }
     }
 
@@ -231,7 +307,7 @@ fun Arrows3DGameScreen(
     }
 
     fun resetLevel() {
-        remainingIds = level.arrows.map { it.id }.toSet()
+        remainingIds = allArrowIds
         exitingAnims.clear()
         blockedAnims.clear()
         flashBlockerId = null
@@ -239,12 +315,14 @@ fun Arrows3DGameScreen(
         lives = 3
         mistakes = 0
         elapsedSeconds = 0
+        isPaused = false
         isWon = false
         isLost = false
         statusToast = null
         focusedLayer = null
         zoom = 1f
         panOffset = Offset.Zero
+        onSaveSession(null)
         scope.launch {
             launch { yawAnim.animateTo(0.68f, tween(320, easing = FastOutSlowInEasing)) }
             launch { pitchAnim.animateTo(0.52f, tween(320, easing = FastOutSlowInEasing)) }
@@ -260,7 +338,7 @@ fun Arrows3DGameScreen(
     }
 
     fun handleArrowTap3D(arrow: ArrowPath3D) {
-        if (isWon || isLost || arrow.id !in remainingIds) return
+        if (isPaused || isWon || isLost || arrow.id !in remainingIds) return
         val blocker = Arrows3DEngine.findBlocker3D(level, arrow.id, remainingIds)
         if (blocker == null) {
             hintedArrowId = null
@@ -275,7 +353,12 @@ fun Arrows3DGameScreen(
             val durationMs = ((bodyLen + exitDistConst) * 46f).toInt().coerceIn(480, 1100)
 
             val allCleared = updated.isEmpty()
-            if (allCleared) onWinFeedback()
+            if (allCleared) {
+                onSaveSession(null)
+                onWinFeedback()
+            } else {
+                persistProgress(rem = updated, force = true)
+            }
 
             scope.launch {
                 anim.animateTo(1f, tween(durationMs, easing = slitherEasing))
@@ -288,11 +371,18 @@ fun Arrows3DGameScreen(
             }
         } else {
             if (arrow.id in blockedAnims) return
-            mistakes++
-            lives = (lives - 1).coerceAtLeast(0)
+            val newMistakes = mistakes + 1
+            val newLives = (lives - 1).coerceAtLeast(0)
+            mistakes = newMistakes
+            lives = newLives
             flashBlockerId = blocker
             statusToast = strings.arrowsBlocked
             onBlockedFeedback()
+            if (newLives <= 0) {
+                onSaveSession(null)
+            } else {
+                persistProgress(curLives = newLives, curMistakes = newMistakes, force = true)
+            }
             val anim = Animatable(0f)
             blockedAnims[arrow.id] = anim
             scope.launch {
@@ -323,20 +413,57 @@ fun Arrows3DGameScreen(
             TopBackBar(
                 title = strings.arrows3DTitle,
                 accentTitlePart = titleAccent,
-                onBack = onBack,
+                onBack = {
+                    persistProgress()
+                    onBack()
+                },
                 actions = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.padding(end = 6.dp)
                     ) {
-                        repeat(3) { i ->
+                        Text(
+                            text = SudokuEngine.formatTime(elapsedSeconds),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = SerifFont,
+                                fontSize = 13.5.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), CircleShape)
+                                .clickable {
+                                    if (!isWon && !isLost) {
+                                        val next = !isPaused
+                                        isPaused = next
+                                        if (next) persistProgress(force = true)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
                             Icon(
-                                imageVector = Icons.Rounded.Favorite,
-                                contentDescription = null,
-                                tint = if (i < lives) AccentRed else MaterialTheme.colorScheme.outlineVariant,
-                                modifier = Modifier.size(18.dp)
+                                imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                contentDescription = strings.paused,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
                             )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            repeat(3) { i ->
+                                Icon(
+                                    imageVector = Icons.Rounded.Favorite,
+                                    contentDescription = null,
+                                    tint = if (i < lives) AccentRed else MaterialTheme.colorScheme.outlineVariant,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -935,6 +1062,31 @@ fun Arrows3DGameScreen(
                         )
                     }
                 }
+
+                if (isPaused && !isWon && !isLost) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                            .clickable { isPaused = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = Icons.Rounded.PauseCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
+                                modifier = Modifier.size(62.dp)
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = strings.paused,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                }
             }
 
             // Camera Angle Presets + Z-Layer Slicer (direct chips up to 10 layers, stepper up to 36 layers!)
@@ -946,38 +1098,41 @@ fun Arrows3DGameScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MiniChip3D(strings.arrows3DViewIso, false) { snapCamera(0.68f, 0.52f) }
-                MiniChip3D(strings.arrows3DViewTop, false) { snapCamera(0.0f, 1.28f) }
-                MiniChip3D(strings.arrows3DViewFront, false) { snapCamera(0.0f, 0.08f) }
-                MiniChip3D(strings.arrows3DViewFlip, false) { snapCamera(yawAnim.value + PI.toFloat(), pitchAnim.value) }
+                MiniChip3D(strings.arrows3DViewIso, false) { if (!isPaused) snapCamera(0.68f, 0.52f) }
+                MiniChip3D(strings.arrows3DViewTop, false) { if (!isPaused) snapCamera(0.0f, 1.28f) }
+                MiniChip3D(strings.arrows3DViewFront, false) { if (!isPaused) snapCamera(0.0f, 0.08f) }
+                MiniChip3D(strings.arrows3DViewFlip, false) { if (!isPaused) snapCamera(yawAnim.value + PI.toFloat(), pitchAnim.value) }
 
                 Spacer(Modifier.width(4.dp))
 
-                MiniChip3D(strings.arrows3DLayerAll, focusedLayer == null) { focusedLayer = null }
+                MiniChip3D(strings.arrows3DLayerAll, focusedLayer == null) { if (!isPaused) focusedLayer = null }
                 if (level.sizeZ <= 10) {
                     for (z in 0 until level.sizeZ) {
                         MiniChip3D("Z${z + 1}", focusedLayer == z) {
-                            focusedLayer = if (focusedLayer == z) null else z
+                            if (!isPaused) focusedLayer = if (focusedLayer == z) null else z
                         }
                     }
                 } else {
-                    // Compact Z-floor stepper for giant 11..36 layer 3D sculptures!
                     MiniChip3D("−", false) {
-                        focusedLayer = when (val cur = focusedLayer) {
-                            null -> level.sizeZ / 2
-                            else -> (cur - 1).coerceAtLeast(0)
+                        if (!isPaused) {
+                            focusedLayer = when (val cur = focusedLayer) {
+                                null -> level.sizeZ / 2
+                                else -> (cur - 1).coerceAtLeast(0)
+                            }
                         }
                     }
                     MiniChip3D(
                         label = if (focusedLayer == null) "Z 1..${level.sizeZ}" else "Z${focusedLayer!! + 1}/${level.sizeZ}",
                         selected = focusedLayer != null
                     ) {
-                        focusedLayer = if (focusedLayer == null) level.sizeZ / 2 else null
+                        if (!isPaused) focusedLayer = if (focusedLayer == null) level.sizeZ / 2 else null
                     }
                     MiniChip3D("+", false) {
-                        focusedLayer = when (val cur = focusedLayer) {
-                            null -> level.sizeZ / 2
-                            else -> (cur + 1).coerceAtMost(level.sizeZ - 1)
+                        if (!isPaused) {
+                            focusedLayer = when (val cur = focusedLayer) {
+                                null -> level.sizeZ / 2
+                                else -> (cur + 1).coerceAtMost(level.sizeZ - 1)
+                            }
                         }
                     }
                 }
@@ -1004,7 +1159,10 @@ fun Arrows3DGameScreen(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilledTonalIconButton(onClick = { resetLevel() }) {
+                    FilledTonalIconButton(
+                        onClick = { resetLevel() },
+                        enabled = !isPaused
+                    ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = strings.arrowsReset)
                     }
                     FilledTonalButton(
@@ -1016,6 +1174,7 @@ fun Arrows3DGameScreen(
                                 statusToast = strings.arrowsHintFree
                             }
                         },
+                        enabled = !isPaused,
                         shape = RoundedCornerShape(50)
                     ) {
                         Icon(Icons.Rounded.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1027,6 +1186,35 @@ fun Arrows3DGameScreen(
         }
 
         ConfettiOverlay(triggerKey = confettiTrigger)
+
+        // Pause dialog (matches Sudoku!)
+        if (isPaused && !isWon && !isLost) {
+            AlertDialog(
+                onDismissRequest = { isPaused = false },
+                containerColor = MaterialTheme.colorScheme.surface,
+                title = { Text(strings.paused, style = MaterialTheme.typography.headlineMedium) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${level.sizeX}×${level.sizeY}×${level.sizeZ} ${strings.shape3DName(level.shape)} • ${SudokuEngine.formatTime(elapsedSeconds)}")
+                        Text("${strings.arrowsClearedLabel}: ${level.arrows.size - remainingIds.size}/${level.arrows.size} • ${strings.mistakes}: $mistakes")
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { isPaused = false }, shape = RoundedCornerShape(12.dp)) {
+                        Text(strings.resume, color = Color.White)
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { resetLevel() }) { Text(strings.restart) }
+                        TextButton(onClick = {
+                            persistProgress(force = true)
+                            onBack()
+                        }) { Text(strings.exit) }
+                    }
+                }
+            )
+        }
 
         if (isWon) {
             AlertDialog(
