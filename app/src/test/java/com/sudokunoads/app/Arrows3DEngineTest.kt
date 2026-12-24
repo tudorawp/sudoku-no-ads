@@ -1,0 +1,111 @@
+package com.sudokunoads.app
+
+import com.sudokunoads.app.engine.Arrows3DEngine
+import com.sudokunoads.app.model.Arrow3DAlgorithm
+import com.sudokunoads.app.model.ArrowDir3D
+import com.sudokunoads.app.model.ArrowPath3D
+import com.sudokunoads.app.model.ArrowShape3D
+import com.sudokunoads.app.model.GridPoint3D
+import org.junit.Assert.*
+import org.junit.Test
+import kotlin.math.sqrt
+
+class Arrows3DEngineTest {
+
+    @Test
+    fun allHandcraftedAndProcedural3DLevelsAreValidAndSolvable() {
+        for (lvl in 1..35) {
+            val level = Arrows3DEngine.getLevel3D(lvl)
+            assertTrue("3D Level $lvl must have arrows", level.arrows.isNotEmpty())
+            assertTrue("3D Level $lvl failed 3D geometry/solvability validation!", Arrows3DEngine.validateLevel3D(level))
+            val order = Arrows3DEngine.solveOrder3D(level)
+            assertNotNull("3D Level $lvl has a 3D cycle/deadlock!", order)
+            assertEquals("3D Level $lvl solve order length mismatch", level.arrows.size, order!!.size)
+            val m = level.metrics ?: Arrows3DEngine.computeMetrics3D(level)
+            assertTrue("3D Level $lvl dependencyDepth >= 1", m.dependencyDepth >= 1)
+            assertTrue("3D Level $lvl difficultyStars in 1..5", m.difficultyStars in 1..5)
+        }
+    }
+
+    @Test
+    fun level13DIntroIsFullyPackedWithThreeAxisLocking() {
+        val l1 = Arrows3DEngine.getLevel3D(1)
+        assertEquals(3, l1.sizeX)
+        assertEquals(3, l1.sizeY)
+        assertEquals(2, l1.sizeZ)
+        assertEquals("3D Intro should pack all 18/18 voxels", 18, l1.arrows.sumOf { it.cells.size })
+        assertTrue(Arrows3DEngine.validateLevel3D(l1))
+        val m = Arrows3DEngine.computeMetrics3D(l1)
+        assertTrue("3D Intro should have multi-wave 3-axis chain (depth >= 3)", m.dependencyDepth >= 3)
+    }
+
+    @Test
+    fun all3DShapesAndAlgorithmsGenerateValidSolvableSculptures() {
+        val algos = listOf(
+            Arrow3DAlgorithm.REVERSE_PEEL_3D,
+            Arrow3DAlgorithm.BOTTLENECK_3D,
+            Arrow3DAlgorithm.HELIX_SNAKES_3D,
+            Arrow3DAlgorithm.SHELL_LOCK_3D
+        )
+        var seed = 5555L
+        for (shape in ArrowShape3D.entries) {
+            for (algo in algos) {
+                val lvl = Arrows3DEngine.generateCustomLevel3D(
+                    sizeX = 4,
+                    sizeY = 4,
+                    sizeZ = 4,
+                    shape = shape,
+                    algorithm = algo,
+                    seed = seed++
+                )
+                assertTrue("3D Shape=$shape Algo=$algo must have arrows", lvl.arrows.isNotEmpty())
+                assertTrue("3D Shape=$shape Algo=$algo failed validation!", Arrows3DEngine.validateLevel3D(lvl))
+            }
+        }
+    }
+
+    @Test
+    fun larger3DCubesScaleArrowCountAndComplexity() {
+        val cube3 = Arrows3DEngine.generateCustomLevel3D(3, 3, 3, ArrowShape3D.CUBE, Arrow3DAlgorithm.SHELL_LOCK_3D, 999L)
+        val cube5 = Arrows3DEngine.generateCustomLevel3D(5, 5, 5, ArrowShape3D.CUBE, Arrow3DAlgorithm.SHELL_LOCK_3D, 999L)
+        val cube6 = Arrows3DEngine.generateCustomLevel3D(6, 6, 6, ArrowShape3D.CUBE, Arrow3DAlgorithm.BOTTLENECK_3D, 999L)
+
+        assertTrue(Arrows3DEngine.validateLevel3D(cube3))
+        assertTrue(Arrows3DEngine.validateLevel3D(cube5))
+        assertTrue(Arrows3DEngine.validateLevel3D(cube6))
+        assertTrue("5x5x5 (${cube5.arrows.size}) > 3x3x3 (${cube3.arrows.size})", cube5.arrows.size > cube3.arrows.size)
+        assertTrue("6x6x6 (${cube6.arrows.size}) > 5x5x5 (${cube5.arrows.size})", cube6.arrows.size > cube5.arrows.size)
+    }
+
+    @Test
+    fun snakeSlice3DPreservesArcLengthAcrossThreeAxes() {
+        // 3D helix arrow bending +X -> +Y -> +Z -> +X (length 4)
+        val arrow = ArrowPath3D(
+            id = 1,
+            cells = listOf(
+                GridPoint3D(0, 0, 0),
+                GridPoint3D(1, 0, 0),
+                GridPoint3D(1, 1, 0),
+                GridPoint3D(1, 1, 1),
+                GridPoint3D(2, 1, 1)
+            ),
+            dir = ArrowDir3D.POS_X
+        )
+        val bodyLen = (arrow.cells.size - 1).toFloat()
+        val track = Arrows3DEngine.buildExtendedTrack3D(arrow, exitDistance = 8f)
+        val mid = Arrows3DEngine.sliceSnakePolyline3D(track, 1.75f, bodyLen + 1.75f)
+
+        var measured = 0f
+        for (i in 1 until mid.points.size) {
+            val dx = mid.points[i].x - mid.points[i - 1].x
+            val dy = mid.points[i].y - mid.points[i - 1].y
+            val dz = mid.points[i].z - mid.points[i - 1].z
+            measured += sqrt(dx * dx + dy * dy + dz * dz)
+        }
+        assertEquals(bodyLen, measured, 0.01f)
+        assertEquals(1f, mid.headDir.x, 0.001f)
+        assertEquals(0f, mid.headDir.y, 0.001f)
+        assertEquals(0f, mid.headDir.z, 0.001f)
+        assertTrue("3D snake should preserve bends mid-slither", mid.points.size >= 4)
+    }
+}

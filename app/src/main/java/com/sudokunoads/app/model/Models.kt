@@ -279,7 +279,7 @@ data class PlayerProfile(
     val totalPlayTimeSeconds: Long = 0L
 )
 
-// --- Arrows GO! models ---
+// --- Arrows GO! models (2D Shapes, Matrix Scaling & 3D Space) ---
 
 enum class ArrowDir(val dx: Int, val dy: Int) {
     UP(0, -1),
@@ -294,6 +294,39 @@ enum class ArrowDir(val dx: Int, val dy: Int) {
         RIGHT -> LEFT
     }
 }
+
+enum class ArrowBoardShape {
+    MATRIX,
+    DIAMOND,
+    CROSS,
+    HEART,
+    DONUT,
+    HOURGLASS,
+    ISLANDS,
+    ARROW,
+    CASTLE,
+    OCTAGON
+}
+
+enum class ArrowGenAlgorithm {
+    REVERSE_PEEL,
+    BOTTLENECK_LOCK,
+    SERPENT_COIL,
+    MULTI_RAY_WEAVE,
+    SYMMETRIC_MOSAIC,
+    HANDCRAFTED
+}
+
+data class ArrowLevelMetrics(
+    val arrowCount: Int,
+    val dependencyDepth: Int,
+    val initialFreeCount: Int,
+    val avgLength: Float,
+    val avgBends: Float,
+    val fillRatio: Float,
+    /** 1 (Chill) .. 5 (Master) */
+    val difficultyStars: Int
+)
 
 data class GridPoint(val x: Int, val y: Int)
 
@@ -312,7 +345,88 @@ data class ArrowLevel(
     val cols: Int,
     val rows: Int,
     val arrows: List<ArrowPath>,
-    val isHandcrafted: Boolean = false
+    val isHandcrafted: Boolean = false,
+    val shape: ArrowBoardShape = ArrowBoardShape.MATRIX,
+    val algorithm: ArrowGenAlgorithm = ArrowGenAlgorithm.REVERSE_PEEL,
+    /** Active playable cells in the bounding matrix; null means full cols*rows rectangle. */
+    val activeCells: Set<GridPoint>? = null,
+    val titleEn: String? = null,
+    val titleRo: String? = null,
+    val metrics: ArrowLevelMetrics? = null
+)
+
+// --- Arrows 3D models ---
+
+enum class ArrowDir3D(val dx: Int, val dy: Int, val dz: Int) {
+    POS_X(1, 0, 0),
+    NEG_X(-1, 0, 0),
+    POS_Y(0, 1, 0),
+    NEG_Y(0, -1, 0),
+    POS_Z(0, 0, 1),
+    NEG_Z(0, 0, -1);
+
+    fun opposite(): ArrowDir3D = when (this) {
+        POS_X -> NEG_X
+        NEG_X -> POS_X
+        POS_Y -> NEG_Y
+        NEG_Y -> POS_Y
+        POS_Z -> NEG_Z
+        NEG_Z -> POS_Z
+    }
+
+    /** 0 = X axis, 1 = Y axis, 2 = Z axis */
+    val axisIndex: Int
+        get() = when (this) {
+            POS_X, NEG_X -> 0
+            POS_Y, NEG_Y -> 1
+            POS_Z, NEG_Z -> 2
+        }
+}
+
+data class GridPoint3D(val x: Int, val y: Int, val z: Int)
+
+data class ArrowPath3D(
+    val id: Int,
+    /** Ordered sequence of orthogonally adjacent 3D voxels from tail (index 0) to head (last). */
+    val cells: List<GridPoint3D>,
+    val dir: ArrowDir3D,
+    val colorIndex: Int = 0
+) {
+    val head: GridPoint3D get() = cells.last()
+}
+
+enum class ArrowShape3D {
+    CUBE,
+    TOWER,
+    PYRAMID,
+    HOLLOW_CUBE,
+    CROSS_3D,
+    OCTAHEDRON,
+    ARCH
+}
+
+enum class Arrow3DAlgorithm {
+    REVERSE_PEEL_3D,
+    BOTTLENECK_3D,
+    HELIX_SNAKES_3D,
+    SHELL_LOCK_3D,
+    HANDCRAFTED_3D
+}
+
+data class ArrowLevel3D(
+    val levelNumber: Int,
+    val sizeX: Int,
+    val sizeY: Int,
+    val sizeZ: Int,
+    val arrows: List<ArrowPath3D>,
+    val shape: ArrowShape3D = ArrowShape3D.CUBE,
+    val algorithm: Arrow3DAlgorithm = Arrow3DAlgorithm.REVERSE_PEEL_3D,
+    /** Active playable voxels in sizeX * sizeY * sizeZ; null means full 3D matrix. */
+    val activeCells: Set<GridPoint3D>? = null,
+    val isHandcrafted: Boolean = false,
+    val titleEn: String? = null,
+    val titleRo: String? = null,
+    val metrics: ArrowLevelMetrics? = null
 )
 
 data class ArrowsStats(
@@ -320,7 +434,10 @@ data class ArrowsStats(
     val maxLevelUnlocked: Int = 1,
     val completedLevelNumbers: Set<Int> = emptySet(),
     val perfectLevels: Int = 0,
-    val totalPlayTimeSeconds: Long = 0L
+    val totalPlayTimeSeconds: Long = 0L,
+    val completed3DLevels: Set<Int> = emptySet(),
+    val max3DLevelUnlocked: Int = 1,
+    val customLevelsSolved: Int = 0
 )
 
 // --- Strategies Learning models ---
@@ -376,6 +493,22 @@ sealed class AppRoute {
     data object SudokuGame : AppRoute()
     data object DailyChallenge : AppRoute()
     data class ArrowsGame(val levelNumber: Int) : AppRoute()
+    data class ArrowsCustomGame(
+        val cols: Int,
+        val rows: Int,
+        val shape: ArrowBoardShape,
+        val algorithm: ArrowGenAlgorithm,
+        val seed: Long
+    ) : AppRoute()
+    data class Arrows3DGame(val levelNumber: Int) : AppRoute()
+    data class Arrows3DCustomGame(
+        val sizeX: Int,
+        val sizeY: Int,
+        val sizeZ: Int,
+        val shape: ArrowShape3D,
+        val algorithm: Arrow3DAlgorithm,
+        val seed: Long
+    ) : AppRoute()
     data object Settings : AppRoute()
     data object BasicRules : AppRoute()
     data object Strategies : AppRoute()

@@ -186,12 +186,19 @@ class AppRepository(context: Context) {
             val completed = buildSet {
                 for (i in 0 until setArr.length()) add(setArr.getInt(i))
             }
+            val set3DArr = o.optJSONArray("completed3DLevels") ?: JSONArray()
+            val completed3D = buildSet {
+                for (i in 0 until set3DArr.length()) add(set3DArr.getInt(i))
+            }
             ArrowsStats(
                 levelsCompleted = o.optInt("levelsCompleted", completed.size),
                 maxLevelUnlocked = o.optInt("maxLevelUnlocked", 1),
                 completedLevelNumbers = completed,
                 perfectLevels = o.optInt("perfectLevels", 0),
-                totalPlayTimeSeconds = o.optLong("totalPlayTimeSeconds", 0L)
+                totalPlayTimeSeconds = o.optLong("totalPlayTimeSeconds", 0L),
+                completed3DLevels = completed3D,
+                max3DLevelUnlocked = o.optInt("max3DLevelUnlocked", 1),
+                customLevelsSolved = o.optInt("customLevelsSolved", 0)
             )
         }.getOrDefault(ArrowsStats())
     }
@@ -203,6 +210,9 @@ class AppRepository(context: Context) {
             put("completedLevelNumbers", JSONArray(s.completedLevelNumbers.sorted()))
             put("perfectLevels", s.perfectLevels)
             put("totalPlayTimeSeconds", s.totalPlayTimeSeconds)
+            put("completed3DLevels", JSONArray(s.completed3DLevels.sorted()))
+            put("max3DLevelUnlocked", s.max3DLevelUnlocked)
+            put("customLevelsSolved", s.customLevelsSolved)
         }
         prefs.edit().putString(KEY_ARROWS_STATS, o.toString()).apply()
     }

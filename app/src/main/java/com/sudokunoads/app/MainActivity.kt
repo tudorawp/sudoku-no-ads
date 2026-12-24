@@ -447,6 +447,15 @@ private fun SudokuAppRoot() {
                                     stats = arrowsStats,
                                     onPlayLevel = { levelNum ->
                                         navigateTo(AppRoute.ArrowsGame(levelNum))
+                                    },
+                                    onPlay3DLevel = { levelNum ->
+                                        navigateTo(AppRoute.Arrows3DGame(levelNum))
+                                    },
+                                    onPlayCustom2D = { cols, rows, shape, algorithm, seed ->
+                                        navigateTo(AppRoute.ArrowsCustomGame(cols, rows, shape, algorithm, seed))
+                                    },
+                                    onPlayCustom3D = { sx, sy, sz, shape, algorithm, seed ->
+                                        navigateTo(AppRoute.Arrows3DCustomGame(sx, sy, sz, shape, algorithm, seed))
                                     }
                                 )
                             }
@@ -704,7 +713,7 @@ private fun SudokuAppRoot() {
                                 onNextLevel = { nextNum ->
                                     backStack[backStack.lastIndex] = AppRoute.ArrowsGame(nextNum)
                                 },
-                                onLevelCompleted = { lvl, perfect, elapsed ->
+                                onLevelCompleted = { lvl, _, perfect, elapsed ->
                                     val newCompleted = arrowsStats.completedLevelNumbers + lvl
                                     val updated = arrowsStats.copy(
                                         levelsCompleted = newCompleted.size,
@@ -719,6 +728,100 @@ private fun SudokuAppRoot() {
                                         profile.copy(
                                             coins = profile.coins + (if (perfect) 15 else 8),
                                             brainScore = profile.brainScore + 2
+                                        )
+                                    )
+                                },
+                                onEscapeFeedback = { feedback.arrowEscape(settings.audioEffect, settings.vibration) },
+                                onBlockedFeedback = { feedback.error(settings.audioEffect, settings.vibration) },
+                                onWinFeedback = { feedback.win(settings.audioEffect, settings.vibration) }
+                            )
+                        }
+
+                        is AppRoute.ArrowsCustomGame -> {
+                            ArrowsGameScreen(
+                                levelNumber = 0,
+                                customConfig = Triple(route.cols to route.rows, route.shape to route.algorithm, route.seed),
+                                onBack = { popBack() },
+                                onNextLevel = {},
+                                onNewCustomSeed = { nextSeed ->
+                                    backStack[backStack.lastIndex] = route.copy(seed = nextSeed)
+                                },
+                                onLevelCompleted = { _, _, perfect, elapsed ->
+                                    val updated = arrowsStats.copy(
+                                        customLevelsSolved = arrowsStats.customLevelsSolved + 1,
+                                        perfectLevels = arrowsStats.perfectLevels + (if (perfect) 1 else 0),
+                                        totalPlayTimeSeconds = arrowsStats.totalPlayTimeSeconds + elapsed
+                                    )
+                                    arrowsStats = updated
+                                    repo.saveArrowsStats(updated)
+                                    updateProfile(
+                                        profile.copy(
+                                            coins = profile.coins + (if (perfect) 18 else 10),
+                                            brainScore = profile.brainScore + 3
+                                        )
+                                    )
+                                },
+                                onEscapeFeedback = { feedback.arrowEscape(settings.audioEffect, settings.vibration) },
+                                onBlockedFeedback = { feedback.error(settings.audioEffect, settings.vibration) },
+                                onWinFeedback = { feedback.win(settings.audioEffect, settings.vibration) }
+                            )
+                        }
+
+                        is AppRoute.Arrows3DGame -> {
+                            Arrows3DGameScreen(
+                                levelNumber = route.levelNumber,
+                                onBack = { popBack() },
+                                onNextLevel = { nextNum ->
+                                    backStack[backStack.lastIndex] = AppRoute.Arrows3DGame(nextNum)
+                                },
+                                onLevelCompleted = { lvl, _, perfect, elapsed ->
+                                    val newCompleted3D = arrowsStats.completed3DLevels + lvl
+                                    val updated = arrowsStats.copy(
+                                        completed3DLevels = newCompleted3D,
+                                        max3DLevelUnlocked = maxOf(arrowsStats.max3DLevelUnlocked, lvl + 1),
+                                        perfectLevels = arrowsStats.perfectLevels + (if (perfect && lvl !in arrowsStats.completed3DLevels) 1 else 0),
+                                        totalPlayTimeSeconds = arrowsStats.totalPlayTimeSeconds + elapsed
+                                    )
+                                    arrowsStats = updated
+                                    repo.saveArrowsStats(updated)
+                                    updateProfile(
+                                        profile.copy(
+                                            coins = profile.coins + (if (perfect) 25 else 14),
+                                            brainScore = profile.brainScore + 4
+                                        )
+                                    )
+                                },
+                                onEscapeFeedback = { feedback.arrowEscape(settings.audioEffect, settings.vibration) },
+                                onBlockedFeedback = { feedback.error(settings.audioEffect, settings.vibration) },
+                                onWinFeedback = { feedback.win(settings.audioEffect, settings.vibration) }
+                            )
+                        }
+
+                        is AppRoute.Arrows3DCustomGame -> {
+                            Arrows3DGameScreen(
+                                levelNumber = 0,
+                                customConfig = Triple(
+                                    Triple(route.sizeX, route.sizeY, route.sizeZ),
+                                    route.shape to route.algorithm,
+                                    route.seed
+                                ),
+                                onBack = { popBack() },
+                                onNextLevel = {},
+                                onNewCustomSeed = { nextSeed ->
+                                    backStack[backStack.lastIndex] = route.copy(seed = nextSeed)
+                                },
+                                onLevelCompleted = { _, _, perfect, elapsed ->
+                                    val updated = arrowsStats.copy(
+                                        customLevelsSolved = arrowsStats.customLevelsSolved + 1,
+                                        perfectLevels = arrowsStats.perfectLevels + (if (perfect) 1 else 0),
+                                        totalPlayTimeSeconds = arrowsStats.totalPlayTimeSeconds + elapsed
+                                    )
+                                    arrowsStats = updated
+                                    repo.saveArrowsStats(updated)
+                                    updateProfile(
+                                        profile.copy(
+                                            coins = profile.coins + (if (perfect) 25 else 15),
+                                            brainScore = profile.brainScore + 5
                                         )
                                     )
                                 },

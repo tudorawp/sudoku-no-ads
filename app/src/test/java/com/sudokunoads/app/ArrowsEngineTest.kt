@@ -1,6 +1,8 @@
 package com.sudokunoads.app
 
 import com.sudokunoads.app.engine.ArrowsEngine
+import com.sudokunoads.app.model.ArrowBoardShape
+import com.sudokunoads.app.model.ArrowGenAlgorithm
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -8,13 +10,16 @@ class ArrowsEngineTest {
 
     @Test
     fun allHandcraftedAndProceduralLevelsAreStrictlyValidAndSolvable() {
-        for (lvl in 1..40) {
+        for (lvl in 1..60) {
             val level = ArrowsEngine.getLevel(lvl)
             assertTrue("Level $lvl must have arrows", level.arrows.isNotEmpty())
             assertTrue("Level $lvl failed geometry/solvability validation!", ArrowsEngine.validateLevel(level))
             val order = ArrowsEngine.solveOrder(level)
             assertNotNull("Level $lvl has a cycle/deadlock!", order)
             assertEquals("Level $lvl solve order length mismatch", level.arrows.size, order!!.size)
+            val metrics = level.metrics ?: ArrowsEngine.computeMetrics(level)
+            assertTrue("Level $lvl dependencyDepth must be >= 1", metrics.dependencyDepth >= 1)
+            assertTrue("Level $lvl difficultyStars must be 1..5", metrics.difficultyStars in 1..5)
         }
     }
 
@@ -31,20 +36,80 @@ class ArrowsEngineTest {
     }
 
     @Test
+    fun level12SpiralMatrixIsFullyPackedAndDeeplyChained() {
+        val l12 = ArrowsEngine.getLevel(12)
+        assertEquals(8, l12.cols)
+        assertEquals(8, l12.rows)
+        val totalCells = l12.arrows.sumOf { it.cells.size }
+        assertEquals("Level 12 should pack all 64/64 cells", 64, totalCells)
+        assertTrue(ArrowsEngine.validateLevel(l12))
+        val metrics = ArrowsEngine.computeMetrics(l12)
+        assertTrue("Concentric spiral must have deep dependency waves (>= 5)", metrics.dependencyDepth >= 5)
+    }
+
+    @Test
+    fun allShapesAndAlgorithmsGenerateValidSolvablePuzzles() {
+        val algorithms = listOf(
+            ArrowGenAlgorithm.REVERSE_PEEL,
+            ArrowGenAlgorithm.BOTTLENECK_LOCK,
+            ArrowGenAlgorithm.SERPENT_COIL,
+            ArrowGenAlgorithm.MULTI_RAY_WEAVE,
+            ArrowGenAlgorithm.SYMMETRIC_MOSAIC
+        )
+        var seed = 1001L
+        for (shape in ArrowBoardShape.entries) {
+            for (algo in algorithms) {
+                val lvl = ArrowsEngine.generateCustomLevel(
+                    cols = 9,
+                    rows = 9,
+                    shape = shape,
+                    algorithm = algo,
+                    seed = seed++
+                )
+                assertTrue("Shape=$shape Algo=$algo must have arrows", lvl.arrows.isNotEmpty())
+                assertTrue("Shape=$shape Algo=$algo failed validation!", ArrowsEngine.validateLevel(lvl))
+                val m = lvl.metrics!!
+                assertTrue("Shape=$shape Algo=$algo fillRatio should be decent (${m.fillRatio})", m.fillRatio >= 0.45f)
+            }
+        }
+    }
+
+    @Test
+    fun largerMatricesScaleArrowCountAndDifficulty() {
+        val small = ArrowsEngine.generateCustomLevel(5, 5, ArrowBoardShape.MATRIX, ArrowGenAlgorithm.BOTTLENECK_LOCK, 4242L)
+        val medium = ArrowsEngine.generateCustomLevel(9, 9, ArrowBoardShape.MATRIX, ArrowGenAlgorithm.BOTTLENECK_LOCK, 4242L)
+        val large = ArrowsEngine.generateCustomLevel(14, 14, ArrowBoardShape.MATRIX, ArrowGenAlgorithm.BOTTLENECK_LOCK, 4242L)
+
+        assertTrue(ArrowsEngine.validateLevel(small))
+        assertTrue(ArrowsEngine.validateLevel(medium))
+        assertTrue(ArrowsEngine.validateLevel(large))
+
+        assertTrue(
+            "Medium 9x9 (${medium.arrows.size}) should have more arrows than 5x5 (${small.arrows.size})",
+            medium.arrows.size > small.arrows.size
+        )
+        assertTrue(
+            "Large 14x14 (${large.arrows.size}) should have more arrows than 9x9 (${medium.arrows.size})",
+            large.arrows.size > medium.arrows.size
+        )
+        assertTrue(
+            "Large 14x14 stars (${large.metrics!!.difficultyStars}) >= small 5x5 stars (${small.metrics!!.difficultyStars})",
+            large.metrics!!.difficultyStars >= small.metrics!!.difficultyStars
+        )
+    }
+
+    @Test
     fun snakeSlicePreservesArcLengthAndFollowsBends() {
         val l4 = ArrowsEngine.getLevel(4)
         val winding = l4.arrows.first { it.id == 4 } // 11-cell sweeping snake
         val bodyLen = (winding.cells.size - 1).toFloat()
         val track = ArrowsEngine.buildExtendedTrack(winding, exitDistance = 12f)
 
-        // At start (shift = 0): exact body length and head matches winding.head
         val s0 = ArrowsEngine.sliceSnakePolyline(track, 0f, bodyLen)
         assertEquals(winding.cells.size, s0.points.size)
         assertEquals(winding.dir.dx.toFloat(), s0.headDirX, 0.001f)
         assertEquals(winding.dir.dy.toFloat(), s0.headDirY, 0.001f)
 
-        // Mid-slither (shift = 2.5 cells): total polyline length stays strictly equal to bodyLen
-        // and intermediate bends remain on the original snake path!
         val mid = ArrowsEngine.sliceSnakePolyline(track, 2.5f, bodyLen + 2.5f)
         var measuredLen = 0f
         for (i in 1 until mid.points.size) {
@@ -55,10 +120,9 @@ class ArrowsEngineTest {
         }
         assertEquals(bodyLen, measuredLen, 0.01f)
         assertTrue("Mid-slither winding snake should retain multiple bends", mid.points.size >= 4)
-        assertEquals(-1f, mid.headDirX, 0.001f) // exits straight LEFT
+        assertEquals(-1f, mid.headDirX, 0.001f)
         assertEquals(0f, mid.headDirY, 0.001f)
 
-        // Blocked nudge (shift = 0.36f): total length preserved
         val nudged = ArrowsEngine.sliceSnakePolyline(track, 0.36f, bodyLen + 0.36f)
         var nudgeLen = 0f
         for (i in 1 until nudged.points.size) {

@@ -271,6 +271,7 @@ fun PersonalScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     StatRowCard(Icons.AutoMirrored.Rounded.AltRoute, strings.levelsDone, arrowsStats.levelsCompleted.toString())
+                    StatRowCard(Icons.Rounded.ViewInAr, strings.arrows3DDone, arrowsStats.completed3DLevels.size.toString())
                     StatRowCard(Icons.Outlined.ThumbUp, strings.perfectWins, arrowsStats.perfectLevels.toString())
                     StatRowCard(Icons.Rounded.LockOpen, strings.unlockedUpTo, arrowsStats.maxLevelUnlocked.toString())
                     StatRowCard(Icons.Rounded.Schedule, strings.totalTime, SudokuEngine.formatTotalHours(arrowsStats.totalPlayTimeSeconds))

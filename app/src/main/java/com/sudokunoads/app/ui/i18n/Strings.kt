@@ -163,7 +163,37 @@ data class AppStrings(
     val practiceTapEliminate: String,
     val practiceSelectCell: String,
     val practiceFoundLabel: String,
-    val practiceShowNotes: String
+    val practiceShowNotes: String,
+    // Arrows Shapes, Matrix Lab & 3D Space
+    val arrowsTab2D: String,
+    val arrowsTab3D: String,
+    val arrowsTabLab: String,
+    val arrows3DTitle: String,
+    val arrows3DGuide: String,
+    val arrows3DRotateHint: String,
+    val arrows3DLayerAll: String,
+    val arrows3DColorAxis: String,
+    val arrows3DColorLayer: String,
+    val arrows3DColorInk: String,
+    val arrows3DViewIso: String,
+    val arrows3DViewTop: String,
+    val arrows3DViewFront: String,
+    val arrows3DViewFlip: String,
+    val arrowsLabTitle: String,
+    val arrowsLabSubtitle: String,
+    val arrowsLabDimension: String,
+    val arrowsLabMatrixSize: String,
+    val arrowsLabShape: String,
+    val arrowsLabAlgorithm: String,
+    val arrowsLabGeneratePlay: String,
+    val arrowsLabShuffle: String,
+    val arrowsLabNewPuzzle: String,
+    val arrowsStatArrows: String,
+    val arrowsStatDepth: String,
+    val arrowsStatKeys: String,
+    val arrowsStatDensity: String,
+    val arrowsColorToggle: String,
+    val arrows3DDone: String
 ) {
     fun difficultyName(d: Difficulty): String = when (d) {
         Difficulty.BEGINNER -> if (isRo) "Începător" else "Beginner"
@@ -180,6 +210,46 @@ data class AppStrings(
         StrategyTier.BEGINNER -> if (isRo) "Începător" else "Beginner"
         StrategyTier.INTERMEDIATE -> if (isRo) "Intermediar" else "Intermediate"
         StrategyTier.ADVANCED -> if (isRo) "Avansat" else "Advanced"
+    }
+
+    fun shapeName(s: com.sudokunoads.app.model.ArrowBoardShape): String = when (s) {
+        com.sudokunoads.app.model.ArrowBoardShape.MATRIX -> if (isRo) "Matrice" else "Matrix"
+        com.sudokunoads.app.model.ArrowBoardShape.DIAMOND -> if (isRo) "Romb" else "Diamond"
+        com.sudokunoads.app.model.ArrowBoardShape.CROSS -> if (isRo) "Cruce" else "Cross"
+        com.sudokunoads.app.model.ArrowBoardShape.HEART -> if (isRo) "Inimă" else "Heart"
+        com.sudokunoads.app.model.ArrowBoardShape.DONUT -> if (isRo) "Inel" else "Ring"
+        com.sudokunoads.app.model.ArrowBoardShape.HOURGLASS -> if (isRo) "Clepsidră" else "Hourglass"
+        com.sudokunoads.app.model.ArrowBoardShape.ISLANDS -> if (isRo) "Insule" else "Islands"
+        com.sudokunoads.app.model.ArrowBoardShape.ARROW -> if (isRo) "Săgeată" else "Arrow"
+        com.sudokunoads.app.model.ArrowBoardShape.CASTLE -> if (isRo) "Cetate" else "Fortress"
+        com.sudokunoads.app.model.ArrowBoardShape.OCTAGON -> if (isRo) "Octogon" else "Octagon"
+    }
+
+    fun algorithmName(a: com.sudokunoads.app.model.ArrowGenAlgorithm): String = when (a) {
+        com.sudokunoads.app.model.ArrowGenAlgorithm.REVERSE_PEEL -> if (isRo) "Decojire inversă" else "Reverse Peel"
+        com.sudokunoads.app.model.ArrowGenAlgorithm.BOTTLENECK_LOCK -> if (isRo) "Lanț blocaj" else "Bottleneck"
+        com.sudokunoads.app.model.ArrowGenAlgorithm.SERPENT_COIL -> if (isRo) "Spire lungi" else "Serpent Coil"
+        com.sudokunoads.app.model.ArrowGenAlgorithm.MULTI_RAY_WEAVE -> if (isRo) "Țesătură densă" else "Ray Weave"
+        com.sudokunoads.app.model.ArrowGenAlgorithm.SYMMETRIC_MOSAIC -> if (isRo) "Mozaic simetric" else "Symmetric"
+        com.sudokunoads.app.model.ArrowGenAlgorithm.HANDCRAFTED -> if (isRo) "Manual" else "Signature"
+    }
+
+    fun shape3DName(s: com.sudokunoads.app.model.ArrowShape3D): String = when (s) {
+        com.sudokunoads.app.model.ArrowShape3D.CUBE -> if (isRo) "Cub" else "Cube"
+        com.sudokunoads.app.model.ArrowShape3D.TOWER -> if (isRo) "Turn" else "Tower"
+        com.sudokunoads.app.model.ArrowShape3D.PYRAMID -> if (isRo) "Piramidă" else "Pyramid"
+        com.sudokunoads.app.model.ArrowShape3D.HOLLOW_CUBE -> if (isRo) "Cub gol" else "Hollow Cube"
+        com.sudokunoads.app.model.ArrowShape3D.CROSS_3D -> if (isRo) "Cruce 3D" else "3D Cross"
+        com.sudokunoads.app.model.ArrowShape3D.OCTAHEDRON -> if (isRo) "Cristal" else "Crystal"
+        com.sudokunoads.app.model.ArrowShape3D.ARCH -> if (isRo) "Arcadă" else "Arch"
+    }
+
+    fun algorithm3DName(a: com.sudokunoads.app.model.Arrow3DAlgorithm): String = when (a) {
+        com.sudokunoads.app.model.Arrow3DAlgorithm.REVERSE_PEEL_3D -> if (isRo) "Decojire 3D" else "3D Peel"
+        com.sudokunoads.app.model.Arrow3DAlgorithm.BOTTLENECK_3D -> if (isRo) "Blocaj 3D" else "3D Lock"
+        com.sudokunoads.app.model.Arrow3DAlgorithm.HELIX_SNAKES_3D -> if (isRo) "Helix 3D" else "3D Helix"
+        com.sudokunoads.app.model.Arrow3DAlgorithm.SHELL_LOCK_3D -> if (isRo) "Straturi 3D" else "Shell Lock"
+        com.sudokunoads.app.model.Arrow3DAlgorithm.HANDCRAFTED_3D -> if (isRo) "Manual 3D" else "Signature 3D"
     }
 }
 
@@ -340,7 +410,36 @@ private val EnStrings = AppStrings(
     practiceTapEliminate = "Tap a candidate to eliminate from",
     practiceSelectCell = "Tap any empty cell to inspect its candidates",
     practiceFoundLabel = "Eliminated",
-    practiceShowNotes = "Notes"
+    practiceShowNotes = "Notes",
+    arrowsTab2D = "2D Levels",
+    arrowsTab3D = "3D Space",
+    arrowsTabLab = "Matrix Lab",
+    arrows3DTitle = "Arrows 3D",
+    arrows3DGuide = "Drag to orbit in 3D space. Tap any arrow with a clear 3D path out of the sculpture.",
+    arrows3DRotateHint = "Drag to orbit • Pinch to zoom • Tap front arrow",
+    arrows3DLayerAll = "All",
+    arrows3DColorAxis = "Axis",
+    arrows3DColorLayer = "Layer",
+    arrows3DColorInk = "Ink",
+    arrows3DViewIso = "Iso",
+    arrows3DViewTop = "Top",
+    arrows3DViewFront = "Front",
+    arrows3DViewFlip = "Flip",
+    arrowsLabTitle = "Algorithmic Matrix Lab",
+    arrowsLabSubtitle = "Scale matrix size, pick a silhouette shape, and test generation algorithms.",
+    arrowsLabDimension = "Space",
+    arrowsLabMatrixSize = "Matrix Size",
+    arrowsLabShape = "Board Shape",
+    arrowsLabAlgorithm = "Generator Algorithm",
+    arrowsLabGeneratePlay = "Play Generated Puzzle",
+    arrowsLabShuffle = "New Seed",
+    arrowsLabNewPuzzle = "New Puzzle",
+    arrowsStatArrows = "Arrows",
+    arrowsStatDepth = "Chain Depth",
+    arrowsStatKeys = "Free Keys",
+    arrowsStatDensity = "Fill",
+    arrowsColorToggle = "Colors",
+    arrows3DDone = "3D Solved"
 )
 
 private val RoStrings = AppStrings(
@@ -500,7 +599,36 @@ private val RoStrings = AppStrings(
     practiceTapEliminate = "Apasă un candidat ca să îl elimini din",
     practiceSelectCell = "Apasă o celulă liberă ca să vezi candidații ei",
     practiceFoundLabel = "Eliminate",
-    practiceShowNotes = "Note"
+    practiceShowNotes = "Note",
+    arrowsTab2D = "Niveluri 2D",
+    arrowsTab3D = "Spațiu 3D",
+    arrowsTabLab = "Laborator",
+    arrows3DTitle = "Săgeți 3D",
+    arrows3DGuide = "Glisează ca să rotești în 3D. Apasă săgeata cu traseu complet liber spre exterior.",
+    arrows3DRotateHint = "Glisează pt. rotire • Ciupire pt. zoom • Apasă săgeata din față",
+    arrows3DLayerAll = "Toate",
+    arrows3DColorAxis = "Axe",
+    arrows3DColorLayer = "Straturi",
+    arrows3DColorInk = "Clasic",
+    arrows3DViewIso = "Iso",
+    arrows3DViewTop = "Sus",
+    arrows3DViewFront = "Față",
+    arrows3DViewFlip = "Spate",
+    arrowsLabTitle = "Laborator Algoritmic",
+    arrowsLabSubtitle = "Ajustează dimensiunea matricei, alege o formă și testează algoritmii de generare.",
+    arrowsLabDimension = "Spațiu",
+    arrowsLabMatrixSize = "Dimensiune matrice",
+    arrowsLabShape = "Forma tablei",
+    arrowsLabAlgorithm = "Algoritm generare",
+    arrowsLabGeneratePlay = "Joacă puzzle-ul generat",
+    arrowsLabShuffle = "Alt seed",
+    arrowsLabNewPuzzle = "Puzzle nou",
+    arrowsStatArrows = "Săgeți",
+    arrowsStatDepth = "Adâncime lanț",
+    arrowsStatKeys = "Chei libere",
+    arrowsStatDensity = "Umplere",
+    arrowsColorToggle = "Culori",
+    arrows3DDone = "3D rezolvate"
 )
 
 fun resolveStrings(lang: AppLanguage): AppStrings {
