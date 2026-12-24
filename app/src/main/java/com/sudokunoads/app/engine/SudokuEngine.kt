@@ -600,11 +600,168 @@ object SudokuEngine {
         return highlighted
     }
 
-    fun canAutoComplete(state: SudokuGameState): Boolean {
-        val emptyCells = state.values.indices.filter { state.values[it] == 0 }
-        if (emptyCells.isEmpty() || emptyCells.size > 4) return false
-        return true
+    /**
+     * Computes a deterministic logical fill order for the remaining empty cells when the board
+     * is in its trivial endgame (1..8 empty cells on 9x9, or 1..14 on 16x16), has zero errors,
+     * and every remaining cell can be resolved cleanly via Naked or Hidden Singles.
+     *
+     * Returns null if Auto Complete is not yet eligible.
+     */
+    fun autoCompletePlan(state: SudokuGameState): List<Pair<Int, Int>>? {
+        if (state.isCompleted || state.isFailed || state.errorCells.isNotEmpty()) return null
+        val n = state.gridSize
+        val b = state.boxSize
+        val total = n * n
+        if (state.values.size != total || state.solution.size != total) return null
+
+        var emptyCount = 0
+        for (i in 0 until total) {
+            val v = state.values[i]
+            if (v == 0) {
+                emptyCount++
+            } else if (v != state.solution[i]) {
+                return null
+            }
+        }
+
+        val maxEmpty = if (n >= 16) 14 else 8
+        if (emptyCount == 0 || emptyCount > maxEmpty) return null
+
+        val board = state.values.toIntArray()
+        val rowMask = IntArray(n)
+        val colMask = IntArray(n)
+        val boxMask = IntArray(n)
+        val fullMask = (1 shl n) - 1
+
+        for (i in 0 until total) {
+            val v = board[i]
+            if (v in 1..n) {
+                val r = i / n
+                val c = i % n
+                val bx = (r / b) * b + (c / b)
+                val bit = 1 shl (v - 1)
+                rowMask[r] = rowMask[r] or bit
+                colMask[c] = colMask[c] or bit
+                boxMask[bx] = boxMask[bx] or bit
+            }
+        }
+
+        val steps = ArrayList<Pair<Int, Int>>(emptyCount)
+
+        fun place(idx: Int, digit: Int): Boolean {
+            if (digit != state.solution[idx]) return false
+            board[idx] = digit
+            val r = idx / n
+            val c = idx % n
+            val bx = (r / b) * b + (c / b)
+            val bit = 1 shl (digit - 1)
+            rowMask[r] = rowMask[r] or bit
+            colMask[c] = colMask[c] or bit
+            boxMask[bx] = boxMask[bx] or bit
+            steps.add(idx to digit)
+            return true
+        }
+
+        while (steps.size < emptyCount) {
+            var progressed = false
+
+            // 1. Naked Singles / Last Free Cell
+            for (i in 0 until total) {
+                if (board[i] != 0) continue
+                val r = i / n
+                val c = i % n
+                val bx = (r / b) * b + (c / b)
+                val cands = fullMask and (rowMask[r] or colMask[c] or boxMask[bx]).inv()
+                if (cands == 0) return null
+                if (Integer.bitCount(cands) == 1) {
+                    val digit = Integer.numberOfTrailingZeros(cands) + 1
+                    if (!place(i, digit)) return null
+                    progressed = true
+                }
+            }
+            if (progressed) continue
+
+            // 2. Hidden Singles in Rows, Columns, and Boxes
+            outer@ for (d in 1..n) {
+                val bit = 1 shl (d - 1)
+                // Rows
+                for (r in 0 until n) {
+                    if ((rowMask[r] and bit) != 0) continue
+                    var foundIdx = -1
+                    var count = 0
+                    for (c in 0 until n) {
+                        val idx = r * n + c
+                        if (board[idx] != 0) continue
+                        val bx = (r / b) * b + (c / b)
+                        if (((colMask[c] or boxMask[bx]) and bit) == 0) {
+                            foundIdx = idx
+                            count++
+                            if (count > 1) break
+                        }
+                    }
+                    if (count == 1 && foundIdx >= 0) {
+                        if (!place(foundIdx, d)) return null
+                        progressed = true
+                        break@outer
+                    }
+                }
+                // Columns
+                for (c in 0 until n) {
+                    if ((colMask[c] and bit) != 0) continue
+                    var foundIdx = -1
+                    var count = 0
+                    for (r in 0 until n) {
+                        val idx = r * n + c
+                        if (board[idx] != 0) continue
+                        val bx = (r / b) * b + (c / b)
+                        if (((rowMask[r] or boxMask[bx]) and bit) == 0) {
+                            foundIdx = idx
+                            count++
+                            if (count > 1) break
+                        }
+                    }
+                    if (count == 1 && foundIdx >= 0) {
+                        if (!place(foundIdx, d)) return null
+                        progressed = true
+                        break@outer
+                    }
+                }
+                // Boxes
+                for (bx in 0 until n) {
+                    if ((boxMask[bx] and bit) != 0) continue
+                    val br = (bx / b) * b
+                    val bc = (bx % b) * b
+                    var foundIdx = -1
+                    var count = 0
+                    for (dr in 0 until b) {
+                        for (dc in 0 until b) {
+                            val r = br + dr
+                            val c = bc + dc
+                            val idx = r * n + c
+                            if (board[idx] != 0) continue
+                            if (((rowMask[r] or colMask[c]) and bit) == 0) {
+                                foundIdx = idx
+                                count++
+                                if (count > 1) break
+                            }
+                        }
+                        if (count > 1) break
+                    }
+                    if (count == 1 && foundIdx >= 0) {
+                        if (!place(foundIdx, d)) return null
+                        progressed = true
+                        break@outer
+                    }
+                }
+            }
+
+            if (!progressed) return null
+        }
+
+        return steps
     }
+
+    fun canAutoComplete(state: SudokuGameState): Boolean = autoCompletePlan(state) != null
 
     fun formatTime(seconds: Int): String {
         val h = seconds / 3600

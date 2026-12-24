@@ -65,6 +65,8 @@ private fun SudokuAppRoot() {
 
     var isGenerating by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
+    var isAutoCompleting by remember { mutableStateOf(false) }
+    var autoCompleteJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var activeHint by remember { mutableStateOf<SmartHintResult?>(null) }
     var completionFlashCells by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var scorePopEvent by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -88,6 +90,8 @@ private fun SudokuAppRoot() {
         if (backStack.size > 1) {
             val popped = backStack.removeAt(backStack.lastIndex)
             if (popped is AppRoute.SudokuGame) {
+                autoCompleteJob?.cancel()
+                isAutoCompleting = false
                 isPaused = false
                 activeHint = null
                 repo.saveActiveGame(activeGame)
@@ -117,9 +121,9 @@ private fun SudokuAppRoot() {
     }
 
     // Active game 1-second timer (only ticks while SudokuGame screen is visible, unpaused, playing!)
-    LaunchedEffect(currentRoute, isPaused, activeGame?.isCompleted, activeGame?.isFailed) {
+    LaunchedEffect(currentRoute, isPaused, isAutoCompleting, activeGame?.isCompleted, activeGame?.isFailed) {
         val g = activeGame
-        if (currentRoute is AppRoute.SudokuGame && !isPaused && g != null && !g.isCompleted && !g.isFailed) {
+        if (currentRoute is AppRoute.SudokuGame && !isPaused && !isAutoCompleting && g != null && !g.isCompleted && !g.isFailed) {
             while (true) {
                 delay(1000L)
                 val curr = activeGame ?: break
@@ -354,21 +358,6 @@ private fun SudokuAppRoot() {
             return
         }
 
-        // Auto Complete final trivial cells (optional toggle, off by default? ON in screenshots!)
-        if (isCorrect && settings.autoComplete && SudokuEngine.canAutoComplete(updated)) {
-            val remainingEmpty = updated.values.indices.filter { updated.values[it] == 0 }
-            if (remainingEmpty.size in 1..2 && updated.errorCells.isEmpty()) {
-                val filledAll = updated.values.toMutableList()
-                for (ei in remainingEmpty) filledAll[ei] = updated.solution[ei]
-                updated = updated.copy(
-                    values = filledAll,
-                    notes = List(n * n) { 0 },
-                    score = updated.score + remainingEmpty.size * 50
-                )
-                showBanner(strings.autoCompletedToast)
-            }
-        }
-
         // Check Victory
         if (updated.values == updated.solution) {
             updated = updated.copy(isCompleted = true, score = updated.score + updated.difficulty.baseScore)
@@ -382,6 +371,69 @@ private fun SudokuAppRoot() {
 
         activeGame = updated
         repo.saveActiveGame(updated)
+    }
+
+    fun triggerAutoComplete() {
+        val g = activeGame ?: return
+        if (isAutoCompleting || isPaused || g.isCompleted || g.isFailed) return
+        val plan = SudokuEngine.autoCompletePlan(g) ?: return
+        isAutoCompleting = true
+        activeHint = null
+        autoCompleteJob?.cancel()
+        autoCompleteJob = scope.launch {
+            try {
+                var current = g.copy(lockedNumber = null)
+                val n = current.gridSize
+                val b = current.boxSize
+                val stepDelayMs = (480L / plan.size.coerceAtLeast(1)).coerceIn(55L, 110L)
+
+                for ((cellIdx, digit) in plan) {
+                    val newValues = current.values.toMutableList().apply { this[cellIdx] = digit }
+                    val newNotes = current.notes.toMutableList().apply {
+                        this[cellIdx] = 0
+                        if (settings.autoRemoveNotes) {
+                            val bit = (1 shl (digit - 1)).inv()
+                            for (p in SudokuEngine.peersOf(cellIdx, n, b)) {
+                                this[p] = this[p] and bit
+                            }
+                        }
+                    }
+                    val alreadyScored = cellIdx in current.scoredCells
+                    val newScored = if (alreadyScored) current.scoredCells else current.scoredCells + cellIdx
+                    val delta = if (alreadyScored) 0 else 50
+                    val completedUnits = SudokuEngine.completedUnitsForCell(newValues, current.solution, cellIdx, n, b)
+                    if (completedUnits.isNotEmpty() && settings.completionAnimation) {
+                        completionFlashCells = completedUnits
+                    }
+                    current = current.copy(
+                        values = newValues,
+                        notes = newNotes,
+                        selectedIndex = cellIdx,
+                        score = current.score + delta,
+                        scoredCells = newScored
+                    )
+                    activeGame = current
+                    feedback.correct(settings.audioEffect, settings.vibration)
+                    delay(stepDelayMs)
+                }
+
+                if (current.values == current.solution) {
+                    val finished = current.copy(
+                        notes = List(n * n) { 0 },
+                        isCompleted = true,
+                        score = current.score + current.difficulty.baseScore
+                    )
+                    activeGame = finished
+                    showBanner(strings.autoCompletedToast)
+                    confettiTrigger++
+                    feedback.win(settings.audioEffect, settings.vibration)
+                    repo.saveActiveGame(null)
+                    recordWinStats(finished)
+                }
+            } finally {
+                isAutoCompleting = false
+            }
+        }
     }
 
     // System Back button handling
@@ -528,6 +580,14 @@ private fun SudokuAppRoot() {
                             if (game == null) {
                                 LaunchedEffect(Unit) { popBack() }
                             } else {
+                                val canAutoCompleteNow = remember(
+                                    game.values,
+                                    game.errorCells,
+                                    game.isCompleted,
+                                    game.isFailed
+                                ) {
+                                    SudokuEngine.canAutoComplete(game)
+                                }
                                 SudokuGameScreen(
                                     game = game,
                                     settings = settings,
@@ -537,6 +597,9 @@ private fun SudokuAppRoot() {
                                     confettiTrigger = confettiTrigger,
                                     bannerMessage = bannerMessage,
                                     isPaused = isPaused,
+                                    canAutoComplete = canAutoCompleteNow,
+                                    isAutoCompleting = isAutoCompleting,
+                                    onAutoComplete = { triggerAutoComplete() },
                                     onTogglePause = { isPaused = !isPaused },
                                     onBack = { popBack() },
                                     onToggleFavorite = {

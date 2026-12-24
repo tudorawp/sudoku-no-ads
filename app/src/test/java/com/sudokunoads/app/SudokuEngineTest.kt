@@ -74,4 +74,53 @@ class SudokuEngineTest {
         assertEquals("A", Difficulty.symbolFor(10, 16))
         assertEquals("G", Difficulty.symbolFor(16, 16))
     }
+
+    @Test
+    fun autoCompletePlanTriggersInEndgameAndProducesExactSolution() {
+        val g9 = SudokuEngine.generateGame(Difficulty.MEDIUM, seed = 2026L)
+        val blankIndices = g9.puzzle.indices.filter { g9.puzzle[it] == 0 }
+
+        // 12 empty cells left -> NOT eligible yet
+        val values12 = g9.solution.toMutableList()
+        for (idx in blankIndices.take(12)) values12[idx] = 0
+        val state12 = g9.copy(values = values12)
+        assertFalse("12 empty cells on 9x9 should not trigger auto-complete", SudokuEngine.canAutoComplete(state12))
+
+        // 7 empty cells left -> eligible, and plan resolves every cell to exact solution
+        val values7 = g9.solution.toMutableList()
+        val sevenBlanks = blankIndices.take(7)
+        for (idx in sevenBlanks) values7[idx] = 0
+        val state7 = g9.copy(values = values7)
+        assertTrue("7 empty cells on 9x9 should trigger auto-complete", SudokuEngine.canAutoComplete(state7))
+        val plan7 = SudokuEngine.autoCompletePlan(state7)
+        assertNotNull(plan7)
+        assertEquals(7, plan7!!.size)
+        val applied = values7.toMutableList()
+        for ((idx, digit) in plan7) {
+            assertEquals("Cell $idx should be empty before step", 0, applied[idx])
+            applied[idx] = digit
+        }
+        assertEquals("Applying auto-complete plan must match exact solution", g9.solution, applied)
+
+        // 6 empty cells + 1 wrong entry -> NOT eligible
+        val valuesErr = values7.toMutableList()
+        val wrongCell = sevenBlanks.first()
+        valuesErr[wrongCell] = if (g9.solution[wrongCell] == 1) 2 else 1
+        val stateErr = g9.copy(values = valuesErr, errorCells = setOf(wrongCell))
+        assertFalse("Board with errors must not allow auto-complete", SudokuEngine.canAutoComplete(stateErr))
+
+        // Already solved -> NOT eligible
+        val solvedState = g9.copy(values = g9.solution)
+        assertFalse("Already solved board should not show auto-complete", SudokuEngine.canAutoComplete(solvedState))
+
+        // 16x16 endgame with 10 empty cells -> eligible
+        val g16 = SudokuEngine.generateGame(Difficulty.HEX_16, seed = 999L)
+        val blanks16 = g16.puzzle.indices.filter { g16.puzzle[it] == 0 }.take(10)
+        val vals16 = g16.solution.toMutableList()
+        for (idx in blanks16) vals16[idx] = 0
+        val state16 = g16.copy(values = vals16)
+        val plan16 = SudokuEngine.autoCompletePlan(state16)
+        assertNotNull("10 empty cells on 16x16 should have an auto-complete plan", plan16)
+        assertEquals(10, plan16!!.size)
+    }
 }

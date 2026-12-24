@@ -4,7 +4,14 @@ import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -12,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -29,15 +37,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.sudokunoads.app.engine.SudokuEngine
 import com.sudokunoads.app.model.*
 import com.sudokunoads.app.ui.components.ConfettiOverlay
@@ -59,6 +73,9 @@ fun SudokuGameScreen(
     confettiTrigger: Int,
     bannerMessage: String?,
     isPaused: Boolean,
+    canAutoComplete: Boolean = false,
+    isAutoCompleting: Boolean = false,
+    onAutoComplete: () -> Unit = {},
     onTogglePause: () -> Unit,
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -300,7 +317,7 @@ fun SudokuGameScreen(
                             .size(26.dp)
                             .clip(CircleShape)
                             .border(1.5.dp, mutedColor.copy(alpha = 0.7f), CircleShape)
-                            .clickable(onClick = onTogglePause),
+                            .clickable(enabled = !isAutoCompleting, onClick = onTogglePause),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -344,7 +361,7 @@ fun SudokuGameScreen(
                         noteColor = noteColor,
                         errorBg = errorBg,
                         errorText = errorText,
-                        onCellTap = onCellTap
+                        onCellTap = { idx -> if (!isAutoCompleting) onCellTap(idx) }
                     )
                 } else {
                     Box(
@@ -471,14 +488,14 @@ fun SudokuGameScreen(
                         icon = Icons.AutoMirrored.Rounded.Undo,
                         label = strings.undo,
                         tint = topIconTint,
-                        enabled = game.undoStack.isNotEmpty() && !isPaused,
+                        enabled = game.undoStack.isNotEmpty() && !isPaused && !isAutoCompleting,
                         onClick = onUndo
                     )
                     GameToolButton(
                         icon = Icons.AutoMirrored.Rounded.Backspace,
                         label = strings.erase,
                         tint = topIconTint,
-                        enabled = !isPaused,
+                        enabled = !isPaused && !isAutoCompleting,
                         onClick = onErase
                     )
                     GameToolButton(
@@ -487,7 +504,7 @@ fun SudokuGameScreen(
                         tint = topIconTint,
                         badgeText = "∞",
                         badgeColor = userColor,
-                        enabled = !isPaused,
+                        enabled = !isPaused && !isAutoCompleting,
                         onClick = onFastPencil
                     )
                     GameToolButton(
@@ -496,7 +513,7 @@ fun SudokuGameScreen(
                         tint = if (game.pencilMode) userColor else topIconTint,
                         active = game.pencilMode,
                         activeBg = userColor.copy(alpha = 0.14f),
-                        enabled = !isPaused,
+                        enabled = !isPaused && !isAutoCompleting,
                         onClick = onTogglePencil
                     )
                     GameToolButton(
@@ -505,13 +522,38 @@ fun SudokuGameScreen(
                         tint = topIconTint,
                         badgeText = "∞",
                         badgeColor = userColor,
-                        enabled = !isPaused,
+                        enabled = !isPaused && !isAutoCompleting,
                         onClick = onRequestHint
                     )
                 }
             }
 
-            Spacer(Modifier.weight(1f))
+            // Flex zone between Toolbar and Number Pad: hosts the finger-shaped Auto Complete slider tab flush to the right edge
+            val showAutoCompleteTab = canAutoComplete &&
+                settings.autoComplete &&
+                !isPaused &&
+                !isAutoCompleting &&
+                !game.isCompleted &&
+                !game.isFailed &&
+                activeHint == null
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                val tabWidth = (maxWidth * 0.25f).coerceIn(104.dp, 144.dp)
+                val tabHeight = if (maxHeight > 0.dp && maxHeight < 50.dp) maxHeight.coerceAtLeast(40.dp) else 46.dp
+                AutoCompleteFingerSlider(
+                    visible = showAutoCompleteTab,
+                    label = strings.autoCompleteButton,
+                    accentColor = userColor,
+                    isDarkTheme = boardTheme.isDark,
+                    width = tabWidth,
+                    height = tabHeight,
+                    onTrigger = onAutoComplete
+                )
+            }
 
             // Number Pad: 9x9 fixed-slot row OR 16x16 2-page HorizontalPager (matching screenshots 12 & 13!)
             if (game.gridSize == 9) {
@@ -531,8 +573,8 @@ fun SudokuGameScreen(
                                     remainingCount = if (settings.remainingNumbers) rem else null,
                                     isLocked = game.lockedNumber == num,
                                     boardTheme = boardTheme,
-                                    onClick = { if (!isPaused) onNumberTap(num) },
-                                    onLongClick = { if (!isPaused) onNumberLongPress(num) }
+                                    onClick = { if (!isPaused && !isAutoCompleting) onNumberTap(num) },
+                                    onLongClick = { if (!isPaused && !isAutoCompleting) onNumberLongPress(num) }
                                 )
                             } else {
                                 // Preserve blank slot so remaining digits never shift under the thumb!
@@ -565,8 +607,8 @@ fun SudokuGameScreen(
                                             remainingCount = if (settings.remainingNumbers) rem else null,
                                             isLocked = game.lockedNumber == num,
                                             boardTheme = boardTheme,
-                                            onClick = { if (!isPaused) onNumberTap(num) },
-                                            onLongClick = { if (!isPaused) onNumberLongPress(num) }
+                                            onClick = { if (!isPaused && !isAutoCompleting) onNumberTap(num) },
+                                            onLongClick = { if (!isPaused && !isAutoCompleting) onNumberLongPress(num) }
                                         )
                                     } else {
                                         Spacer(modifier = Modifier.fillMaxWidth().height(62.dp))
@@ -1056,5 +1098,131 @@ private fun SummaryStatRow(label: String, value: String) {
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+    }
+}
+
+/**
+ * Finger-shaped endgame Auto Complete slider tab docked to the right screen edge.
+ * Glides out smoothly over 500ms at ~1/4th of the screen width and triggers Auto Complete
+ * on press/tap or a short pull to the left.
+ */
+@Composable
+private fun AutoCompleteFingerSlider(
+    visible: Boolean,
+    label: String,
+    accentColor: Color,
+    isDarkTheme: Boolean,
+    width: androidx.compose.ui.unit.Dp,
+    height: androidx.compose.ui.unit.Dp,
+    onTrigger: () -> Unit
+) {
+    val fingerShape = remember {
+        RoundedCornerShape(
+            topStartPercent = 50,
+            bottomStartPercent = 50,
+            topEndPercent = 0,
+            bottomEndPercent = 0
+        )
+    }
+    val gradientStart = if (isDarkTheme) Color(0xFF3B82F6) else accentColor
+    val gradientEnd = if (isDarkTheme) Color(0xFF1D4ED8) else Color(0xFF1A4AC2)
+    val rimColor = Color.White.copy(alpha = if (isDarkTheme) 0.28f else 0.42f)
+
+    var dragOffsetPx by remember(visible) { mutableFloatStateOf(0f) }
+
+    val pulseTransition = rememberInfiniteTransition(label = "autoCompletePulse")
+    val iconPulse by pulseTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1050, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "iconPulse"
+    )
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInHorizontally(
+            initialOffsetX = { fullWidth -> fullWidth + 32 },
+            animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing)
+        ) + fadeIn(animationSpec = tween(durationMillis = 360)),
+        exit = slideOutHorizontally(
+            targetOffsetX = { fullWidth -> fullWidth + 32 },
+            animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
+        ) + fadeOut(animationSpec = tween(durationMillis = 250))
+    ) {
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(dragOffsetPx.roundToInt(), 0) }
+                .width(width)
+                .height(height)
+                .shadow(
+                    elevation = 7.dp,
+                    shape = fingerShape,
+                    ambientColor = gradientStart.copy(alpha = 0.35f),
+                    spotColor = gradientStart.copy(alpha = 0.45f)
+                )
+                .clip(fingerShape)
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(gradientStart, gradientEnd)
+                    )
+                )
+                .border(width = 1.dp, color = rimColor, shape = fingerShape)
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (dragOffsetPx < -24f) {
+                                onTrigger()
+                            }
+                            dragOffsetPx = 0f
+                        },
+                        onDragCancel = { dragOffsetPx = 0f }
+                    ) { _, dragAmount ->
+                        dragOffsetPx = (dragOffsetPx + dragAmount).coerceIn(-44f, 0f)
+                    }
+                }
+                .clickable(onClick = onTrigger)
+                .padding(start = 7.dp, end = 8.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                // Rounded fingertip cap highlight with sparkle icon
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f))
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = label.replace('\n', ' '),
+                        tint = Color.White,
+                        modifier = Modifier
+                            .size(17.dp)
+                            .scale(iconPulse)
+                    )
+                }
+
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        lineHeight = 12.sp
+                    ),
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
