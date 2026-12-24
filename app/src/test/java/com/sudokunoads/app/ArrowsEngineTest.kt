@@ -280,4 +280,25 @@ class ArrowsEngineTest {
             extreme.metrics!!.avgLength > easy.metrics!!.avgLength
         )
     }
+
+    @Test
+    fun extremeDifficultyFills100PercentOfAll2DShapes() {
+        var seed = 77700L
+        for (shape in ArrowBoardShape.entries) {
+            val lvl = ArrowsEngine.generateCustomLevel(
+                cols = 12,
+                rows = 12,
+                shape = shape,
+                algorithm = ArrowGenAlgorithm.BOTTLENECK_LOCK,
+                seed = seed++,
+                difficulty = com.sudokunoads.app.model.ArrowDifficulty.EXTREME,
+                fillMode = com.sudokunoads.app.model.ArrowFillMode.SOLID
+            )
+            assertTrue("EXTREME 2D $shape must be strictly valid & solvable", ArrowsEngine.validateLevel(lvl))
+            val activeTotal = lvl.activeCells?.size ?: (lvl.cols * lvl.rows)
+            val used = lvl.arrows.sumOf { it.cells.size }
+            assertEquals("EXTREME 2D $shape must fill 100% of active slots ($used/$activeTotal)", activeTotal, used)
+            assertEquals(1.0f, lvl.metrics!!.fillRatio, 0.0001f)
+        }
+    }
 }

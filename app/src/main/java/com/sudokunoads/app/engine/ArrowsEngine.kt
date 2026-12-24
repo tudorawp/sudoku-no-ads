@@ -811,7 +811,11 @@ object ArrowsEngine {
             ArrowDifficulty.EXPERT -> 1.02
             ArrowDifficulty.EXTREME -> 1.04
         }
-        val targetFill = (activeCount * (baseFillRatio * fillModeMult * diffFillMult).coerceIn(0.48, 0.96)).toInt()
+        val targetFill = if (difficulty == ArrowDifficulty.EXTREME) {
+            activeCount
+        } else {
+            (activeCount * (baseFillRatio * fillModeMult * diffFillMult).coerceIn(0.48, 0.97)).toInt()
+        }
         val maxAttempts = when {
             activeCount <= 400 -> (activeCount * 9).coerceIn(120, 3600)
             activeCount <= 2500 -> activeCount * 5
@@ -895,8 +899,8 @@ object ArrowsEngine {
             }
         }
 
-        // Phase 2: Pocket filler ONLY in SOLID mode (BALANCED & HOLLOW preserve crisp intentional negative space!)
-        if (fillMode == ArrowFillMode.SOLID && filled < targetFill) {
+        // Phase 2: Pocket filler in SOLID mode or EXTREME difficulty
+        if ((fillMode == ArrowFillMode.SOLID || difficulty == ArrowDifficulty.EXTREME) && filled < targetFill) {
             val snapshotEmpties = emptyCells.copyOf(emptyCount)
             if (snapshotEmpties.size <= 3000) {
                 for (i in snapshotEmpties.lastIndex downTo 1) {
@@ -937,6 +941,20 @@ object ArrowsEngine {
             }
         }
 
+        // Phase 3: Exact DAG-Safe 100% Slot-Completion Engine (mandatory on EXTREME; fast polish on EXPERT+SOLID)
+        if (arrows.isNotEmpty() && emptyCount > 0 &&
+            (difficulty == ArrowDifficulty.EXTREME || (difficulty == ArrowDifficulty.EXPERT && fillMode == ArrowFillMode.SOLID))
+        ) {
+            nextId = fillAllRemainingSlots2D(
+                arrows = arrows,
+                grid = grid,
+                cols = safeCols,
+                rows = safeRows,
+                startNextId = nextId,
+                fullExactClosure = difficulty == ArrowDifficulty.EXTREME
+            )
+        }
+
         if (arrows.isEmpty()) {
             val fallback = level2().copy(levelNumber = levelNumber)
             return fallback.copy(metrics = computeMetrics(fallback))
@@ -953,6 +971,369 @@ object ArrowsEngine {
             activeCells = mask
         )
         return built.copy(metrics = computeMetrics(built))
+    }
+
+    /**
+     * Exact DAG-safe slot-completion engine ensuring 100% of active matrix slots hold an arrow part
+     * on EXTREME difficulty while strictly preserving acyclic solvability!
+     *
+     * Uses topological rank bounds (O(A*L) ray-rank sweep) for zero-cycle:
+     *  1. Tail-Absorption & Head-Advance flood-fill
+     *  2. Exact rank-interval 2-cell arrow insertion
+     *  3. Tail-Donor & Mid-Arrow Split / L-Bend exact closure for stubborn isolated 1-cell voids
+     */
+    private fun fillAllRemainingSlots2D(
+        arrows: MutableList<ArrowPath>,
+        grid: IntArray,
+        cols: Int,
+        rows: Int,
+        startNextId: Int,
+        fullExactClosure: Boolean
+    ): Int {
+        var nextId = startNextId
+        val total = cols * rows
+        val idToPos = HashMap<Int, Int>(arrows.size * 2)
+        for (i in arrows.indices) idToPos[arrows[i].id] = i
+
+        fun isPointOnRay2D(p: GridPoint, head: GridPoint, dir: ArrowDir): Boolean {
+            return when (dir) {
+                ArrowDir.RIGHT -> p.y == head.y && p.x > head.x
+                ArrowDir.LEFT -> p.y == head.y && p.x < head.x
+                ArrowDir.DOWN -> p.x == head.x && p.y > head.y
+                ArrowDir.UP -> p.x == head.x && p.y < head.y
+            }
+        }
+
+        fun collectEmpties(): MutableList<Int> {
+            val list = ArrayList<Int>()
+            for (i in 0 until total) if (grid[i] == 0) list.add(i)
+            return list
+        }
+
+        val maxRounds = if (fullExactClosure) 6 else 2
+        for (round in 0 until maxRounds) {
+            val empties = collectEmpties()
+            if (empties.isEmpty()) return nextId
+
+            val order = solveOrder(ArrowLevel(0, cols, rows, arrows)) ?: return nextId
+            val rankMap = HashMap<Int, Double>(order.size * 2)
+            for (i in order.indices) rankMap[order[i]] = (i + 1) * 1000.0
+
+            // Build minRayRank & secondMinRayRank across all cells in O(A * L)
+            val minRayRank = DoubleArray(total) { Double.POSITIVE_INFINITY }
+            val minRayOwner = IntArray(total) { 0 }
+            val secondMinRayRank = DoubleArray(total) { Double.POSITIVE_INFINITY }
+
+            fun stampRay(head: GridPoint, dir: ArrowDir, ownerId: Int, r: Double) {
+                var cx = head.x + dir.dx
+                var cy = head.y + dir.dy
+                while (cx in 0 until cols && cy in 0 until rows) {
+                    val idx = cy * cols + cx
+                    if (r < minRayRank[idx]) {
+                        secondMinRayRank[idx] = minRayRank[idx]
+                        minRayRank[idx] = r
+                        minRayOwner[idx] = ownerId
+                    } else if (r < secondMinRayRank[idx] && ownerId != minRayOwner[idx]) {
+                        secondMinRayRank[idx] = r
+                    }
+                    cx += dir.dx
+                    cy += dir.dy
+                }
+            }
+
+            for (a in arrows) {
+                val r = rankMap[a.id] ?: continue
+                stampRay(a.head, a.dir, a.id, r)
+            }
+
+            var roundProgress = false
+
+            // Pass 1: Zero-cycle flood-fill (Head-Advance + Tail-Absorption)
+            var floodProgress = true
+            while (floodProgress) {
+                floodProgress = false
+                for (idx in empties) {
+                    if (grid[idx] != 0) continue
+                    val x = idx % cols
+                    val y = idx / cols
+                    val pt = GridPoint(x, y)
+
+                    var filledThis = false
+                    // 1a. Try Head-Advance into pt (strictly shortens ray!)
+                    for (d in ArrowDir.entries) {
+                        val nx = x + d.dx
+                        val ny = y + d.dy
+                        if (nx !in 0 until cols || ny !in 0 until rows) continue
+                        val nid = grid[ny * cols + nx]
+                        if (nid <= 0) continue
+                        val aPos = idToPos[nid] ?: continue
+                        val a = arrows[aPos]
+                        if (a.head.x == nx && a.head.y == ny && a.head.x + a.dir.dx == x && a.head.y + a.dir.dy == y) {
+                            val r = rankMap[nid] ?: continue
+                            val otherMin = if (minRayOwner[idx] == nid) secondMinRayRank[idx] else minRayRank[idx]
+                            if (r < otherMin) {
+                                arrows[aPos] = a.copy(cells = a.cells + pt)
+                                grid[idx] = nid
+                                filledThis = true
+                                floodProgress = true
+                                roundProgress = true
+                                break
+                            }
+                        }
+                    }
+                    if (filledThis) continue
+
+                    // 1b. Try Tail-Absorption into pt (leaves head & ray completely untouched!)
+                    for (d in ArrowDir.entries) {
+                        val nx = x + d.dx
+                        val ny = y + d.dy
+                        if (nx !in 0 until cols || ny !in 0 until rows) continue
+                        val nid = grid[ny * cols + nx]
+                        if (nid <= 0) continue
+                        val aPos = idToPos[nid] ?: continue
+                        val a = arrows[aPos]
+                        if (a.cells[0].x == nx && a.cells[0].y == ny) {
+                            val r = rankMap[nid] ?: continue
+                            if (r < minRayRank[idx] && !isPointOnRay2D(pt, a.head, a.dir)) {
+                                arrows[aPos] = a.copy(cells = listOf(pt) + a.cells)
+                                grid[idx] = nid
+                                floodProgress = true
+                                roundProgress = true
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Pass 2: Exact Rank-Interval 2-Cell Arrow Insertion for remaining adjacent empty pairs
+            fun maxRayRankFrom(head: GridPoint, dir: ArrowDir, ignoreId: Int = -1): Double {
+                var lo = -1000.0
+                var cx = head.x + dir.dx
+                var cy = head.y + dir.dy
+                while (cx in 0 until cols && cy in 0 until rows) {
+                    val hit = grid[cy * cols + cx]
+                    if (hit > 0 && hit != ignoreId) {
+                        val hr = rankMap[hit] ?: return Double.POSITIVE_INFINITY
+                        if (hr > lo) lo = hr
+                    }
+                    cx += dir.dx
+                    cy += dir.dy
+                }
+                return lo
+            }
+
+            for (idx in empties) {
+                if (grid[idx] != 0) continue
+                val x = idx % cols
+                val y = idx / cols
+                val pt = GridPoint(x, y)
+                for (d in ArrowDir.entries) {
+                    val nx = x + d.dx
+                    val ny = y + d.dy
+                    if (nx !in 0 until cols || ny !in 0 until rows) continue
+                    val nIdx = ny * cols + nx
+                    if (grid[nIdx] != 0) continue
+                    val nPt = GridPoint(nx, ny)
+                    val hiRank = min(minRayRank[idx], minRayRank[nIdx])
+
+                    val loFwd = maxRayRankFrom(nPt, d)
+                    if (loFwd < hiRank) {
+                        val id = nextId++
+                        val newRank = if (hiRank.isFinite()) (loFwd + hiRank) * 0.5 else loFwd + 1000.0
+                        idToPos[id] = arrows.size
+                        arrows.add(ArrowPath(id, listOf(pt, nPt), d, arrows.size % 6))
+                        grid[idx] = id
+                        grid[nIdx] = id
+                        rankMap[id] = newRank
+                        stampRay(nPt, d, id, newRank)
+                        roundProgress = true
+                        break
+                    }
+                    val loRev = maxRayRankFrom(pt, d.opposite())
+                    if (loRev < hiRank) {
+                        val id = nextId++
+                        val newRank = if (hiRank.isFinite()) (loRev + hiRank) * 0.5 else loRev + 1000.0
+                        idToPos[id] = arrows.size
+                        arrows.add(ArrowPath(id, listOf(nPt, pt), d.opposite(), arrows.size % 6))
+                        grid[idx] = id
+                        grid[nIdx] = id
+                        rankMap[id] = newRank
+                        stampRay(pt, d.opposite(), id, newRank)
+                        roundProgress = true
+                        break
+                    }
+                }
+            }
+
+            if (!roundProgress) break
+        }
+
+        if (!fullExactClosure) return nextId
+
+        // Pass 3: Exact DAG-verified closure for any final stubborn isolated 1-cell pockets!
+        var remaining = collectEmpties()
+        var closurePasses = 0
+        while (remaining.isNotEmpty() && closurePasses < 4) {
+            closurePasses++
+            var anyFixed = false
+            for (idx in remaining) {
+                if (grid[idx] != 0) continue
+                val x = idx % cols
+                val y = idx / cols
+                val pt = GridPoint(x, y)
+                var fixed = false
+
+                // Try neighbors in deterministic order
+                for (d in ArrowDir.entries) {
+                    if (fixed) break
+                    val nx = x + d.dx
+                    val ny = y + d.dy
+                    if (nx !in 0 until cols || ny !in 0 until rows) continue
+                    val nIdx = ny * cols + nx
+                    val nid = grid[nIdx]
+                    if (nid == 0) {
+                        // Adjacent empty pair missed by rank order: try direct DAG check
+                        val nPt = GridPoint(nx, ny)
+                        val opts = listOf(
+                            ArrowPath(nextId, listOf(pt, nPt), d, arrows.size % 6),
+                            ArrowPath(nextId, listOf(nPt, pt), d.opposite(), arrows.size % 6)
+                        )
+                        for (cand in opts) {
+                            arrows.add(cand)
+                            if (solveOrder(ArrowLevel(0, cols, rows, arrows)) != null) {
+                                idToPos[cand.id] = arrows.lastIndex
+                                grid[idx] = cand.id
+                                grid[nIdx] = cand.id
+                                nextId++
+                                fixed = true
+                                anyFixed = true
+                                break
+                            }
+                            arrows.removeAt(arrows.lastIndex)
+                        }
+                        continue
+                    }
+                    if (nid < 0) continue
+                    val aPos = idToPos[nid] ?: continue
+                    val a = arrows[aPos]
+                    val k = a.cells.indexOfFirst { it.x == nx && it.y == ny }
+                    if (k < 0) continue
+
+                    // 3a. Direct Tail-Absorption (exact DAG check bypasses arbitrary tie-break rank!)
+                    if (k == 0 && !isPointOnRay2D(pt, a.head, a.dir)) {
+                        arrows[aPos] = a.copy(cells = listOf(pt) + a.cells)
+                        if (solveOrder(ArrowLevel(0, cols, rows, arrows)) != null) {
+                            grid[idx] = nid
+                            fixed = true
+                            anyFixed = true
+                            break
+                        }
+                        arrows[aPos] = a
+                    }
+
+                    // 3b. Direct Head-Advance
+                    if (k == a.cells.lastIndex && a.head.x + a.dir.dx == x && a.head.y + a.dir.dy == y) {
+                        arrows[aPos] = a.copy(cells = a.cells + pt)
+                        if (solveOrder(ArrowLevel(0, cols, rows, arrows)) != null) {
+                            grid[idx] = nid
+                            fixed = true
+                            anyFixed = true
+                            break
+                        }
+                        arrows[aPos] = a
+                    }
+
+                    // 3c. Mid-Arrow / Tail-Donor Split at index k (0 <= k <= size - 3):
+                    //     suffix = a[k+1..last] (preserves original head & dir!)
+                    //     prefix = a[0..k] + pt (or reversed pt + a[k..0])!
+                    if (a.cells.size >= 3 && k <= a.cells.size - 3) {
+                        val suffixCells = a.cells.subList(k + 1, a.cells.size)
+                        val prefixFwd = a.cells.subList(0, k + 1) + pt
+                        val prefixRev = prefixFwd.asReversed()
+                        val suffixArrow = a.copy(cells = suffixCells)
+                        val candPrefixes = listOf(
+                            ArrowPath(nextId, prefixFwd, dirBetween(prefixFwd[prefixFwd.size - 2], prefixFwd.last()), arrows.size % 6),
+                            ArrowPath(nextId, prefixRev, dirBetween(prefixRev[prefixRev.size - 2], prefixRev.last()), arrows.size % 6)
+                        )
+                        for (pref in candPrefixes) {
+                            if (pref.cells.any { it != pref.head && isPointOnRay2D(it, pref.head, pref.dir) }) continue
+                            arrows[aPos] = suffixArrow
+                            arrows.add(pref)
+                            if (solveOrder(ArrowLevel(0, cols, rows, arrows)) != null) {
+                                idToPos[pref.id] = arrows.lastIndex
+                                for (cPt in pref.cells) grid[cPt.y * cols + cPt.x] = pref.id
+                                nextId++
+                                fixed = true
+                                anyFixed = true
+                                break
+                            }
+                            arrows.removeAt(arrows.lastIndex)
+                            arrows[aPos] = a
+                        }
+                        if (fixed) break
+                    }
+
+                    // 3c-bis. Symmetric Suffix-Split at index k (k >= 2):
+                    //     right = [pt] + a[k..last] (with exact head dir!)
+                    //     left  = a[0..k-1] (forward or reversed!)
+                    if (a.cells.size >= 3 && k >= 2) {
+                        val rightCells = listOf(pt) + a.cells.subList(k, a.cells.size)
+                        val rightDir = dirBetween(rightCells[rightCells.size - 2], rightCells.last())
+                        val rightArrow = a.copy(cells = rightCells, dir = rightDir)
+                        if (rightArrow.cells.none { it != rightArrow.head && isPointOnRay2D(it, rightArrow.head, rightArrow.dir) }) {
+                            val leftFwd = a.cells.subList(0, k)
+                            val leftRev = leftFwd.asReversed()
+                            val candLefts = listOf(
+                                ArrowPath(nextId, leftFwd, dirBetween(leftFwd[leftFwd.size - 2], leftFwd.last()), arrows.size % 6),
+                                ArrowPath(nextId, leftRev, dirBetween(leftRev[leftRev.size - 2], leftRev.last()), arrows.size % 6)
+                            )
+                            for (leftA in candLefts) {
+                                if (leftA.cells.any { it != leftA.head && isPointOnRay2D(it, leftA.head, leftA.dir) }) continue
+                                arrows[aPos] = rightArrow
+                                arrows.add(leftA)
+                                if (solveOrder(ArrowLevel(0, cols, rows, arrows)) != null) {
+                                    idToPos[leftA.id] = arrows.lastIndex
+                                    for (cPt in leftA.cells) grid[cPt.y * cols + cPt.x] = leftA.id
+                                    grid[idx] = nid
+                                    nextId++
+                                    fixed = true
+                                    anyFixed = true
+                                    break
+                                }
+                                arrows.removeAt(arrows.lastIndex)
+                                arrows[aPos] = a
+                            }
+                        }
+                        if (fixed) break
+                    }
+
+                    // 3d. Head-End L-Bend Extension (turn a's head into pt, or reverse a + pt!)
+                    if (k == a.cells.lastIndex) {
+                        val bentFwd = a.cells + pt
+                        val bentRev = bentFwd.asReversed()
+                        val candidates = listOf(
+                            a.copy(cells = bentFwd, dir = dirBetween(bentFwd[bentFwd.size - 2], bentFwd.last())),
+                            a.copy(cells = bentRev, dir = dirBetween(bentRev[bentRev.size - 2], bentRev.last()))
+                        )
+                        for (cand in candidates) {
+                            if (cand.cells.any { it != cand.head && isPointOnRay2D(it, cand.head, cand.dir) }) continue
+                            arrows[aPos] = cand
+                            if (solveOrder(ArrowLevel(0, cols, rows, arrows)) != null) {
+                                grid[idx] = nid
+                                fixed = true
+                                anyFixed = true
+                                break
+                            }
+                            arrows[aPos] = a
+                        }
+                    }
+                }
+            }
+            if (!anyFixed) break
+            remaining = collectEmpties()
+        }
+        return nextId
     }
 
     // --- Handcrafted Signature Levels ---

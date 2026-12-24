@@ -3,7 +3,7 @@
 Aplicație Android nativă (`Kotlin + Jetpack Compose + Material 3`), creată pentru a juca **Sudoku** (9×9, Fast, 16×16, Daily Challenge) și **Arrows GO!** fără reclame, fără evenimente și fără turnee.
 
 ## Instalare rapidă pe telefon
-Descarcă APK-ul din secțiunea **Releases** a acestui repository (`SudokuNoAds-v1.7.0.apk`) și deschide-l pe telefon (Android 8.0+).
+Descarcă APK-ul din secțiunea **Releases** a acestui repository (`SudokuNoAds-v1.7.1.apk`) și deschide-l pe telefon (Android 8.0+).
 
 ## Caracteristici
 - **Zero reclame, zero tracking, fără permisiune `INTERNET`** (doar `VIBRATE` pentru feedback haptic).

@@ -235,4 +235,26 @@ class Arrows3DEngineTest {
             }
         }
     }
+
+    @Test
+    fun extremeDifficultyFills100PercentOfAll3DSculptures() {
+        var seed = 88800L
+        for (shape in ArrowShape3D.entries) {
+            val lvl = Arrows3DEngine.generateCustomLevel3D(
+                sizeX = 6,
+                sizeY = 6,
+                sizeZ = 6,
+                shape = shape,
+                algorithm = Arrow3DAlgorithm.SHELL_LOCK_3D,
+                seed = seed++,
+                difficulty = com.sudokunoads.app.model.ArrowDifficulty.EXTREME,
+                fillMode = com.sudokunoads.app.model.ArrowFillMode.SOLID
+            )
+            assertTrue("EXTREME 3D $shape must be strictly valid & solvable", Arrows3DEngine.validateLevel3D(lvl))
+            val activeTotal = lvl.activeCells?.size ?: (lvl.sizeX * lvl.sizeY * lvl.sizeZ)
+            val used = lvl.arrows.sumOf { it.cells.size }
+            assertEquals("EXTREME 3D $shape must fill 100% of active voxels ($used/$activeTotal)", activeTotal, used)
+            assertEquals(1.0f, lvl.metrics!!.fillRatio, 0.0001f)
+        }
+    }
 }
