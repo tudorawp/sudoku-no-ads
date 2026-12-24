@@ -223,6 +223,16 @@ data class AppStrings(
         com.sudokunoads.app.model.ArrowBoardShape.ARROW -> if (isRo) "Săgeată" else "Arrow"
         com.sudokunoads.app.model.ArrowBoardShape.CASTLE -> if (isRo) "Cetate" else "Fortress"
         com.sudokunoads.app.model.ArrowBoardShape.OCTAGON -> if (isRo) "Octogon" else "Octagon"
+        com.sudokunoads.app.model.ArrowBoardShape.STAR -> if (isRo) "Stea" else "Star"
+        com.sudokunoads.app.model.ArrowBoardShape.BUTTERFLY -> if (isRo) "Fluture" else "Butterfly"
+        com.sudokunoads.app.model.ArrowBoardShape.CRESCENT -> if (isRo) "Semilună" else "Crescent"
+        com.sudokunoads.app.model.ArrowBoardShape.SPIRAL_GALAXY -> if (isRo) "Galaxie" else "Galaxy"
+        com.sudokunoads.app.model.ArrowBoardShape.SKULL -> if (isRo) "Craniu" else "Skull"
+        com.sudokunoads.app.model.ArrowBoardShape.CROWN -> if (isRo) "Coroană" else "Crown"
+        com.sudokunoads.app.model.ArrowBoardShape.INFINITY -> if (isRo) "Infinit" else "Infinity"
+        com.sudokunoads.app.model.ArrowBoardShape.LIGHTNING -> if (isRo) "Fulger" else "Lightning"
+        com.sudokunoads.app.model.ArrowBoardShape.TREE -> if (isRo) "Brad" else "Pine Tree"
+        com.sudokunoads.app.model.ArrowBoardShape.LABYRINTH_RINGS -> if (isRo) "Labirint" else "Labyrinth"
     }
 
     fun algorithmName(a: com.sudokunoads.app.model.ArrowGenAlgorithm): String = when (a) {
@@ -242,6 +252,15 @@ data class AppStrings(
         com.sudokunoads.app.model.ArrowShape3D.CROSS_3D -> if (isRo) "Cruce 3D" else "3D Cross"
         com.sudokunoads.app.model.ArrowShape3D.OCTAHEDRON -> if (isRo) "Cristal" else "Crystal"
         com.sudokunoads.app.model.ArrowShape3D.ARCH -> if (isRo) "Arcadă" else "Arch"
+        com.sudokunoads.app.model.ArrowShape3D.SPHERE_3D -> if (isRo) "Sferă" else "Sphere"
+        com.sudokunoads.app.model.ArrowShape3D.TORUS_3D -> if (isRo) "Tor 3D" else "Torus Ring"
+        com.sudokunoads.app.model.ArrowShape3D.DNA_HELIX -> if (isRo) "ADN Helix" else "DNA Helix"
+        com.sudokunoads.app.model.ArrowShape3D.HOURGLASS_3D -> if (isRo) "Clepsidră 3D" else "3D Hourglass"
+        com.sudokunoads.app.model.ArrowShape3D.STAR_3D -> if (isRo) "Stea 3D" else "3D Starburst"
+        com.sudokunoads.app.model.ArrowShape3D.SPIRAL_STAIR -> if (isRo) "Scară spirală" else "Spiral Stair"
+        com.sudokunoads.app.model.ArrowShape3D.CASTLE_3D -> if (isRo) "Castel 3D" else "3D Fortress"
+        com.sudokunoads.app.model.ArrowShape3D.TWIN_TOWERS -> if (isRo) "Turnuri gemene" else "Twin Towers"
+        com.sudokunoads.app.model.ArrowShape3D.HEART_3D -> if (isRo) "Inimă 3D" else "3D Heart"
     }
 
     fun algorithm3DName(a: com.sudokunoads.app.model.Arrow3DAlgorithm): String = when (a) {

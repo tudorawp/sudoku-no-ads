@@ -47,8 +47,10 @@ import com.sudokunoads.app.ui.components.ConfettiOverlay
 import com.sudokunoads.app.ui.components.TopBackBar
 import com.sudokunoads.app.ui.i18n.LocalStrings
 import com.sudokunoads.app.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -83,15 +85,18 @@ private sealed class RenderPrim3D(val depth: Float) {
         val outlineColor: Color,
         val highlightColor: Color,
         val width: Float,
+        val drawSpecular: Boolean,
         depth: Float
     ) : RenderPrim3D(depth)
 
-    class ConeFacePrim(
-        val p0: Offset,
-        val p1: Offset,
-        val p2: Offset,
-        val fillColor: Color,
-        val strokeColor: Color,
+    /** Smooth curved 3D cone rendered with circular base + smoothly shaded curved lateral surface. */
+    class SmoothConePrim(
+        val tip: Offset,
+        val ring: Array<Offset>,
+        val sliceColors: Array<Color>,
+        val baseColor: Color,
+        val showBaseCap: Boolean,
+        val rimHighlight: Color,
         depth: Float
     ) : RenderPrim3D(depth)
 
@@ -105,9 +110,10 @@ private sealed class RenderPrim3D(val depth: Float) {
 }
 
 /**
- * Interactive 3D Arrows Space screen with real-time perspective orbit camera,
- * segment-level Painter's depth sorting, shaded 3D tubular snakes & pyramid arrowheads,
- * live RGB axis gizmo, Z-layer slicer, and 3D snake-slither exit animations!
+ * Interactive 3D Arrows Space screen (supports up to 36x36x36 voxel sculptures!):
+ * - Slim, refined tubular shafts that leave generous visibility into deep 3D matrices.
+ * - Smooth, curvy circular 3D cone pointers with continuous directional shading & rounded base caps.
+ * - Adaptive LOD + screen-space frustum culling + 8x pinch zoom + 2-finger pan + Z-layer stepper.
  */
 @Composable
 fun Arrows3DGameScreen(
@@ -129,21 +135,42 @@ fun Arrows3DGameScreen(
         else "lvl3d_$levelNumber"
     }
 
-    val level: ArrowLevel3D = remember(levelKey) {
-        if (customConfig != null) {
-            val (dims, shapeAlgo, seed) = customConfig
-            Arrows3DEngine.generateCustomLevel3D(
-                sizeX = dims.first,
-                sizeY = dims.second,
-                sizeZ = dims.third,
-                shape = shapeAlgo.first,
-                algorithm = shapeAlgo.second,
-                seed = seed,
-                levelNumber = 0
-            )
-        } else {
-            Arrows3DEngine.getLevel3D(levelNumber)
+    var levelState by remember(levelKey) { mutableStateOf<ArrowLevel3D?>(null) }
+
+    LaunchedEffect(levelKey) {
+        levelState = withContext(Dispatchers.Default) {
+            if (customConfig != null) {
+                val (dims, shapeAlgo, seed) = customConfig
+                Arrows3DEngine.generateCustomLevel3D(
+                    sizeX = dims.first,
+                    sizeY = dims.second,
+                    sizeZ = dims.third,
+                    shape = shapeAlgo.first,
+                    algorithm = shapeAlgo.second,
+                    seed = seed,
+                    levelNumber = 0
+                )
+            } else {
+                Arrows3DEngine.getLevel3D(levelNumber)
+            }
         }
+    }
+
+    val level = levelState
+    if (level == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                Text(strings.generatingPuzzle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        return
     }
 
     var remainingIds by remember(levelKey) { mutableStateOf(level.arrows.map { it.id }.toSet()) }
@@ -160,12 +187,20 @@ fun Arrows3DGameScreen(
     var statusToast by remember(levelKey) { mutableStateOf<String?>(null) }
     var confettiTrigger by remember(levelKey) { mutableIntStateOf(0) }
 
-    // 3D Orbit Camera state (Animatable for smooth preset snaps, direct snap during finger drag!)
+    // 3D Orbit Camera + Zoom (up to 8x!) + 2-finger screen Pan
     val yawAnim = remember(levelKey) { Animatable(0.68f) }
     val pitchAnim = remember(levelKey) { Animatable(0.52f) }
     var zoom by remember(levelKey) { mutableFloatStateOf(1f) }
-    var focusedLayer by remember(levelKey) { mutableStateOf<Int?>(null) } // null = All Z layers
+    var panOffset by remember(levelKey) { mutableStateOf(Offset.Zero) }
+    var focusedLayer by remember(levelKey) { mutableStateOf<Int?>(null) }
     var colorMode by remember(levelKey) { mutableStateOf(ColorMode3D.AXIS) }
+
+    // Precompute extended tracks once per level to avoid per-frame allocations!
+    val maxDimFloat = remember(levelKey) { max(level.sizeX, max(level.sizeY, level.sizeZ)).toFloat() }
+    val exitDistConst = remember(levelKey) { maxDimFloat + 3.2f }
+    val cachedTracks = remember(levelKey) {
+        level.arrows.associate { it.id to Arrows3DEngine.buildExtendedTrack3D(it, exitDistConst) }
+    }
 
     val inkColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.78f)
     val wireColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.14f)
@@ -209,6 +244,7 @@ fun Arrows3DGameScreen(
         statusToast = null
         focusedLayer = null
         zoom = 1f
+        panOffset = Offset.Zero
         scope.launch {
             launch { yawAnim.animateTo(0.68f, tween(320, easing = FastOutSlowInEasing)) }
             launch { pitchAnim.animateTo(0.52f, tween(320, easing = FastOutSlowInEasing)) }
@@ -216,6 +252,7 @@ fun Arrows3DGameScreen(
     }
 
     fun snapCamera(targetYaw: Float, targetPitch: Float) {
+        panOffset = Offset.Zero
         scope.launch {
             launch { yawAnim.animateTo(targetYaw, tween(340, easing = FastOutSlowInEasing)) }
             launch { pitchAnim.animateTo(targetPitch, tween(340, easing = FastOutSlowInEasing)) }
@@ -235,8 +272,7 @@ fun Arrows3DGameScreen(
             onEscapeFeedback()
 
             val bodyLen = (arrow.cells.size - 1).toFloat()
-            val exitDist = max(level.sizeX, max(level.sizeY, level.sizeZ)).toFloat() + 3.2f
-            val durationMs = ((bodyLen + exitDist) * 62f).toInt().coerceIn(500, 1150)
+            val durationMs = ((bodyLen + exitDistConst) * 46f).toInt().coerceIn(480, 1100)
 
             val allCleared = updated.isEmpty()
             if (allCleared) onWinFeedback()
@@ -338,7 +374,6 @@ fun Arrows3DGameScreen(
                     )
                 }
 
-                // Cycle Color Mode: Axis -> Layer -> Ink
                 Surface(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
@@ -389,7 +424,7 @@ fun Arrows3DGameScreen(
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(levelKey, remainingIds, isWon, isLost, focusedLayer, zoom) {
+                        .pointerInput(levelKey, remainingIds, isWon, isLost, focusedLayer, zoom, panOffset) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 val startPos = down.position
@@ -404,9 +439,15 @@ fun Arrows3DGameScreen(
                                     if (activePointers.size >= 2) {
                                         multiTouchUsed = true
                                         val zoomChange = event.calculateZoom()
+                                        val panDelta = event.calculatePan()
                                         val centroidSize = event.calculateCentroidSize(useCurrent = true)
                                         if (centroidSize > 1f && abs(zoomChange - 1f) > 0.002f) {
-                                            zoom = (zoom * zoomChange).coerceIn(0.65f, 2.2f)
+                                            zoom = (zoom * zoomChange).coerceIn(0.6f, 8.0f)
+                                        }
+                                        if (zoom > 1.08f) {
+                                            panOffset += panDelta
+                                        } else {
+                                            panOffset = Offset.Zero
                                         }
                                         event.changes.forEach { if (it.positionChanged()) it.consume() }
                                     } else {
@@ -423,7 +464,6 @@ fun Arrows3DGameScreen(
                                     }
                                 }
 
-                                // Clean tap -> 3D depth-sorted hit test (picks closest arrow to camera!)
                                 if (!multiTouchUsed && totalDrag < 14f) {
                                     val hit = hitTestArrow3D(
                                         tap = startPos,
@@ -434,7 +474,8 @@ fun Arrows3DGameScreen(
                                         height = viewportHeight,
                                         yaw = yawAnim.value,
                                         pitch = pitchAnim.value,
-                                        zoom = zoom
+                                        zoom = zoom,
+                                        panOffset = panOffset
                                     )
                                     if (hit != null) {
                                         handleArrowTap3D(hit)
@@ -448,11 +489,10 @@ fun Arrows3DGameScreen(
                     val yaw = yawAnim.value
                     val pitch = pitchAnim.value
 
-                    val maxDim = max(level.sizeX, max(level.sizeY, level.sizeZ)).toFloat()
-                    val camDist = maxDim * 2.85f + 1.4f
-                    val focal = min(size.width, size.height) * 0.92f * zoom * (camDist / (maxDim + 1.75f))
-                    val cxScreen = size.width / 2f
-                    val cyScreen = size.height / 2f
+                    val camDist = maxDimFloat * 2.85f + 1.4f
+                    val focal = min(size.width, size.height) * 0.92f * zoom * (camDist / (maxDimFloat + 1.75f))
+                    val cxScreen = size.width / 2f + panOffset.x
+                    val cyScreen = size.height / 2f + panOffset.y
 
                     val proj = Camera3D(
                         halfX = level.sizeX * 0.5f,
@@ -466,7 +506,17 @@ fun Arrows3DGameScreen(
                         cy = cyScreen
                     )
 
-                    val prims = ArrayList<RenderPrim3D>(level.arrows.size * 14 + 24)
+                    val visibleCount = remainingIds.size + exitingAnims.size
+                    val highDetail = visibleCount <= 90
+                    val medDetail = visibleCount <= 300
+                    // Smooth circular cone slices (curvy cone silhouette!)
+                    val coneSides = when {
+                        highDetail -> 10
+                        medDetail -> 7
+                        else -> 5
+                    }
+
+                    val prims = ArrayList<RenderPrim3D>(min(visibleCount * 10 + 24, 14000))
 
                     // 1. Subtle 3D bounding cage wireframe
                     val sx = level.sizeX.toFloat()
@@ -493,13 +543,12 @@ fun Arrows3DGameScreen(
                                 a = Offset(a.x, a.y),
                                 b = Offset(b.x, b.y),
                                 color = wireColor.copy(alpha = if (isFront) 0.10f else 0.18f),
-                                width = if (isFront) 1.5f else 2.0f,
+                                width = if (isFront) 1.3f else 1.8f,
                                 depth = avgZ - 2.5f
                             )
                         )
                     }
 
-                    // Highlight focused Z-layer plane frame if layer slicer is active!
                     val fl = focusedLayer
                     if (fl != null && fl in 0 until level.sizeZ) {
                         val zMid = fl + 0.5f
@@ -517,23 +566,23 @@ fun Arrows3DGameScreen(
                                     a = Offset(pA.x, pA.y),
                                     b = Offset(pB.x, pB.y),
                                     color = hintBlue.copy(alpha = 0.42f),
-                                    width = 3.2f,
+                                    width = 2.8f,
                                     depth = (pA.camZ + pB.camZ) * 0.5f - 1.5f
                                 )
                             )
                         }
                     }
 
-                    // 2. Decompose every visible 3D arrow into depth-sorted 3D tubes & faceted 3D cones!
-                    val exitDist = maxDim + 3.2f
-                    val baseUnitPx = (proj.project(Point3F(level.sizeX * 0.5f + 1f, level.sizeY * 0.5f, level.sizeZ * 0.5f)).x - cxScreen)
-                        .let { abs(it).coerceAtLeast(24f) }
-                    val unitPx = (focal / camDist).coerceIn(22f, 130f)
-
-                    // Fixed studio directional light in camera space
+                    // 2. Slimmer tubular 3D arrows + smooth curvy circular cone pointers!
+                    val unitPx = (focal / camDist).coerceIn(5.5f, 120f)
                     val lightX = -0.45f
                     val lightY = -0.65f
                     val lightZ = 0.61f
+                    val cullPad = 56f
+
+                    // Precompute unit circle cosines/sines for curvy cone ring
+                    val ringCos = FloatArray(coneSides) { i -> cos((2.0 * PI * i) / coneSides).toFloat() }
+                    val ringSin = FloatArray(coneSides) { i -> sin((2.0 * PI * i) / coneSides).toFloat() }
 
                     for (arrow in level.arrows) {
                         val exitAnim = exitingAnims[arrow.id]
@@ -547,20 +596,25 @@ fun Arrows3DGameScreen(
                         val isHinted = hintedArrowId == arrow.id && !isExiting
                         val inFocusedLayer = fl == null || arrow.cells.any { it.z == fl }
 
+                        // On giant 3D boards with an active Z-slice, hide distant ghosted arrows completely for crispness & speed
+                        if (fl != null && !inFocusedLayer && !isExiting && !isHinted && !isFlashedBlocker && visibleCount > 240) {
+                            continue
+                        }
+
                         val bodyLen = (arrow.cells.size - 1).toFloat()
-                        val track = Arrows3DEngine.buildExtendedTrack3D(arrow, exitDist)
+                        val track = cachedTracks[arrow.id] ?: continue
 
                         val sTail: Float
                         val sHead: Float
-                        var alpha = if (inFocusedLayer || isExiting || isHinted || isFlashedBlocker) 1f else 0.14f
+                        var alpha = if (inFocusedLayer || isExiting || isHinted || isFlashedBlocker) 1f else 0.13f
                         if (isExiting) {
                             val p = exitAnim.value
-                            val travel = p * (bodyLen + exitDist)
+                            val travel = p * (bodyLen + exitDistConst)
                             sTail = travel
                             sHead = travel + bodyLen
                             if (p > 0.78f) alpha *= ((1f - p) / 0.22f).coerceIn(0f, 1f)
                         } else if (isBlocked) {
-                            val nudge = blockedAnim.value * 0.34f
+                            val nudge = blockedAnim.value * 0.32f
                             sTail = nudge
                             sHead = bodyLen + nudge
                         } else {
@@ -568,8 +622,16 @@ fun Arrows3DGameScreen(
                             sHead = bodyLen
                         }
 
-                        val slice = Arrows3DEngine.sliceSnakePolyline3D(track, sTail, sHead)
-                        if (slice.points.size < 2) continue
+                        val slice = if (!isExiting && !isBlocked) {
+                            // Zero-allocation fast path for resting arrows!
+                            null
+                        } else {
+                            Arrows3DEngine.sliceSnakePolyline3D(track, sTail, sHead)
+                        }
+
+                        val pts: List<Point3F> = slice?.points ?: track.subList(0, arrow.cells.size)
+                        if (pts.size < 2) continue
+                        val hDir: Point3F = slice?.headDir ?: Point3F(arrow.dir.dx.toFloat(), arrow.dir.dy.toFloat(), arrow.dir.dz.toFloat())
 
                         val baseCol = when {
                             isExiting -> escapeGreen
@@ -579,16 +641,14 @@ fun Arrows3DGameScreen(
                             else -> arrowColor3D(arrow, colorMode, inkColor)
                         }
 
-                        // Subdivide segments into half-voxel chunks for crisp interlocking 3D occlusion!
-                        val pts = slice.points
+                        // Slimmer, sleeker arrow volume & curvy cone dimensions!
                         val headPt = pts.last()
-                        val hDir = slice.headDir
-                        val coneLen = 0.42f
-                        val coneRadius = 0.20f
+                        val coneLen = 0.34f
+                        val coneRadius = 0.128f
                         val tip3 = Point3F(
-                            headPt.x + hDir.x * 0.18f,
-                            headPt.y + hDir.y * 0.18f,
-                            headPt.z + hDir.z * 0.18f
+                            headPt.x + hDir.x * 0.14f,
+                            headPt.y + hDir.y * 0.14f,
+                            headPt.z + hDir.z * 0.14f
                         )
                         val shaftEnd3 = Point3F(
                             tip3.x - hDir.x * coneLen,
@@ -596,34 +656,33 @@ fun Arrows3DGameScreen(
                             tip3.z - hDir.z * coneLen
                         )
 
-                        // Build shaft polyline ending at cone base
-                        val shaftPts = ArrayList<Point3F>(pts.size)
-                        for (i in 0 until pts.size - 1) shaftPts.add(pts[i])
-                        shaftPts.add(shaftEnd3)
-
-                        for (i in 0 until shaftPts.size - 1) {
-                            val pStart = shaftPts[i]
-                            val pEnd = shaftPts[i + 1]
-                            val segLen = sqrt(
-                                (pEnd.x - pStart.x) * (pEnd.x - pStart.x) +
-                                    (pEnd.y - pStart.y) * (pEnd.y - pStart.y) +
-                                    (pEnd.z - pStart.z) * (pEnd.z - pStart.z)
-                            )
-                            val steps = max(1, (segLen * 2f).toInt().coerceAtMost(6))
-                            for (s in 0 until steps) {
-                                val t0 = s.toFloat() / steps
-                                val t1 = (s + 1).toFloat() / steps
-                                val sub0 = lerp3(pStart, pEnd, t0)
-                                val sub1 = lerp3(pStart, pEnd, t1)
+                        // Shaft segments (slim 0.095f radius -> airy, refined 3D volume!)
+                        val segCount = pts.size - 1
+                        val subSteps = if (highDetail) 2 else 1
+                        for (i in 0 until segCount) {
+                            val pStart = pts[i]
+                            val pEnd = if (i == segCount - 1) shaftEnd3 else pts[i + 1]
+                            for (s in 0 until subSteps) {
+                                val sub0 = if (subSteps == 1) pStart else lerp3(pStart, pEnd, s.toFloat() / subSteps)
+                                val sub1 = if (subSteps == 1) pEnd else lerp3(pStart, pEnd, (s + 1).toFloat() / subSteps)
                                 val pr0 = proj.project(sub0)
                                 val pr1 = proj.project(sub1)
+
+                                // Frustum cull off-screen segments when zoomed into giant 36x36x36 boards
+                                if ((pr0.x < -cullPad && pr1.x < -cullPad) ||
+                                    (pr0.x > size.width + cullPad && pr1.x > size.width + cullPad) ||
+                                    (pr0.y < -cullPad && pr1.y < -cullPad) ||
+                                    (pr0.y > size.height + cullPad && pr1.y > size.height + cullPad)
+                                ) continue
+
                                 val avgCamZ = (pr0.camZ + pr1.camZ) * 0.5f
                                 val avgScale = (pr0.scale + pr1.scale) * 0.5f
-                                val depthShade = ((avgCamZ / (maxDim * 0.85f)) * 0.22f + 0.92f).coerceIn(0.68f, 1.12f)
+                                val depthShade = ((avgCamZ / (maxDimFloat * 0.85f)) * 0.22f + 0.94f).coerceIn(0.68f, 1.12f)
                                 val shaded = shadeColor(baseCol, depthShade).copy(alpha = alpha)
-                                val outline = shadeColor(baseCol, depthShade * 0.55f).copy(alpha = alpha * 0.92f)
-                                val highlight = Color.White.copy(alpha = alpha * 0.30f)
-                                val w = (unitPx * 0.18f * avgScale).coerceIn(4.5f, 18f)
+                                val outline = shadeColor(baseCol, depthShade * 0.58f).copy(alpha = alpha * 0.85f)
+                                val highlight = Color.White.copy(alpha = alpha * 0.34f)
+                                // Slimmer volume: 0.095f of unit voxel instead of chunky 0.18f!
+                                val w = (unitPx * 0.095f * avgScale).coerceIn(2.0f, 10.5f)
 
                                 prims.add(
                                     RenderPrim3D.TubeSegmentPrim(
@@ -633,76 +692,69 @@ fun Arrows3DGameScreen(
                                         outlineColor = outline,
                                         highlightColor = highlight,
                                         width = w,
+                                        drawSpecular = medDetail,
                                         depth = avgCamZ
                                     )
                                 )
                             }
                         }
 
-                        // True 3D 4-sided pyramid cone arrowhead with per-face shading!
-                        val (uAxis, vAxis) = orthoBasis(hDir)
-                        val baseRing = arrayOf(
-                            Point3F(
-                                shaftEnd3.x + (uAxis.x + vAxis.x) * coneRadius,
-                                shaftEnd3.y + (uAxis.y + vAxis.y) * coneRadius,
-                                shaftEnd3.z + (uAxis.z + vAxis.z) * coneRadius
-                            ),
-                            Point3F(
-                                shaftEnd3.x + (-uAxis.x + vAxis.x) * coneRadius,
-                                shaftEnd3.y + (-uAxis.y + vAxis.y) * coneRadius,
-                                shaftEnd3.z + (-uAxis.z + vAxis.z) * coneRadius
-                            ),
-                            Point3F(
-                                shaftEnd3.x + (-uAxis.x - vAxis.x) * coneRadius,
-                                shaftEnd3.y + (-uAxis.y - vAxis.y) * coneRadius,
-                                shaftEnd3.z + (-uAxis.z - vAxis.z) * coneRadius
-                            ),
-                            Point3F(
-                                shaftEnd3.x + (uAxis.x - vAxis.x) * coneRadius,
-                                shaftEnd3.y + (uAxis.y - vAxis.y) * coneRadius,
-                                shaftEnd3.z + (uAxis.z - vAxis.z) * coneRadius
-                            )
-                        )
+                        // Smooth Curvy Circular 3D Cone Pointer!
                         val tipProj = proj.project(tip3)
-                        val ringProj = Array(4) { proj.project(baseRing[it]) }
-
-                        for (f in 0 until 4) {
-                            val b0 = baseRing[f]
-                            val b1 = baseRing[(f + 1) % 4]
-                            val pB0 = ringProj[f]
-                            val pB1 = ringProj[(f + 1) % 4]
-                            // Compute face normal in camera space for crisp 3D lighting
-                            val cTip = proj.toCamera(tip3)
-                            val c0 = proj.toCamera(b0)
-                            val c1 = proj.toCamera(b1)
-                            val e1 = Point3F(c0.x - cTip.x, c0.y - cTip.y, c0.z - cTip.z)
-                            val e2 = Point3F(c1.x - cTip.x, c1.y - cTip.y, c1.z - cTip.z)
-                            val nx = e1.y * e2.z - e1.z * e2.y
-                            val ny = e1.z * e2.x - e1.x * e2.z
-                            val nz = e1.x * e2.y - e1.y * e2.x
-                            val nLen = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
-                            val dot = abs((nx / nLen) * lightX + (ny / nLen) * lightY + (nz / nLen) * lightZ)
-                            val faceShade = (0.68f + 0.44f * dot).coerceIn(0.65f, 1.15f)
-                            val faceDepth = (tipProj.camZ + pB0.camZ + pB1.camZ) / 3f + 0.04f
-
+                        if (tipProj.x >= -cullPad && tipProj.x <= size.width + cullPad &&
+                            tipProj.y >= -cullPad && tipProj.y <= size.height + cullPad
+                        ) {
+                            val (uAxis, vAxis) = orthoBasis(hDir)
+                            val ringOffsets = Array(coneSides) { k ->
+                                val rc = ringCos[k] * coneRadius
+                                val rs = ringSin[k] * coneRadius
+                                val bp = Point3F(
+                                    shaftEnd3.x + uAxis.x * rc + vAxis.x * rs,
+                                    shaftEnd3.y + uAxis.y * rc + vAxis.y * rs,
+                                    shaftEnd3.z + uAxis.z * rc + vAxis.z * rs
+                                )
+                                val p = proj.project(bp)
+                                Offset(p.x, p.y)
+                            }
+                            val baseCenterProj = proj.project(shaftEnd3)
+                            val camDir = proj.rotateVec(hDir)
+                            // Show rounded elliptical base cap if cone is pointing away from camera
+                            val showBase = camDir.z < 0.08f
+                            val sliceCols = Array(coneSides) { k ->
+                                val midAngle = (2.0 * PI * (k + 0.5)) / coneSides
+                                val ca = cos(midAngle).toFloat()
+                                val sa = sin(midAngle).toFloat()
+                                // Smooth circular normal pointing outward + slightly toward tip
+                                val wn = Point3F(
+                                    uAxis.x * ca + vAxis.x * sa + hDir.x * 0.36f,
+                                    uAxis.y * ca + vAxis.y * sa + hDir.y * 0.36f,
+                                    uAxis.z * ca + vAxis.z * sa + hDir.z * 0.36f
+                                )
+                                val cn = proj.rotateVec(wn)
+                                val nLen = sqrt(cn.x * cn.x + cn.y * cn.y + cn.z * cn.z).coerceAtLeast(1e-5f)
+                                val dot = ((cn.x / nLen) * lightX + (cn.y / nLen) * lightY + (cn.z / nLen) * lightZ)
+                                val lit = (0.82f + 0.32f * dot).coerceIn(0.58f, 1.18f)
+                                shadeColor(baseCol, lit).copy(alpha = alpha)
+                            }
+                            val depthCone = (tipProj.camZ + baseCenterProj.camZ) * 0.5f + 0.05f
                             prims.add(
-                                RenderPrim3D.ConeFacePrim(
-                                    p0 = Offset(tipProj.x, tipProj.y),
-                                    p1 = Offset(pB0.x, pB0.y),
-                                    p2 = Offset(pB1.x, pB1.y),
-                                    fillColor = shadeColor(baseCol, faceShade).copy(alpha = alpha),
-                                    strokeColor = shadeColor(baseCol, 0.50f).copy(alpha = alpha * 0.7f),
-                                    depth = faceDepth
+                                RenderPrim3D.SmoothConePrim(
+                                    tip = Offset(tipProj.x, tipProj.y),
+                                    ring = ringOffsets,
+                                    sliceColors = sliceCols,
+                                    baseColor = shadeColor(baseCol, 0.62f).copy(alpha = alpha),
+                                    showBaseCap = showBase,
+                                    rimHighlight = shadeColor(baseCol, 0.52f).copy(alpha = alpha * 0.55f),
+                                    depth = depthCone
                                 )
                             )
                         }
 
-                        // Hinted 3D laser escape ray!
                         if (isHinted) {
                             val rayEnd = Point3F(
-                                tip3.x + hDir.x * (maxDim + 2.2f),
-                                tip3.y + hDir.y * (maxDim + 2.2f),
-                                tip3.z + hDir.z * (maxDim + 2.2f)
+                                tip3.x + hDir.x * (maxDimFloat + 2.2f),
+                                tip3.y + hDir.y * (maxDimFloat + 2.2f),
+                                tip3.z + hDir.z * (maxDimFloat + 2.2f)
                             )
                             val rProj = proj.project(rayEnd)
                             prims.add(
@@ -710,14 +762,14 @@ fun Arrows3DGameScreen(
                                     a = Offset(tipProj.x, tipProj.y),
                                     b = Offset(rProj.x, rProj.y),
                                     color = hintBlue.copy(alpha = 0.55f),
-                                    width = 4.5f,
+                                    width = 4.0f,
                                     depth = (tipProj.camZ + rProj.camZ) * 0.5f + 0.2f
                                 )
                             )
                         }
                     }
 
-                    // 3. Painter's Algorithm sort: back-to-front (ascending camZ)
+                    // 3. Painter's Algorithm sort back-to-front
                     prims.sortBy { it.depth }
 
                     for (prim in prims) {
@@ -732,15 +784,13 @@ fun Arrows3DGameScreen(
                                 )
                             }
                             is RenderPrim3D.TubeSegmentPrim -> {
-                                // Outer darker rim for crisp 3D depth separation
                                 drawLine(
                                     color = prim.outlineColor,
                                     start = prim.a,
                                     end = prim.b,
-                                    strokeWidth = prim.width + 2.8f,
+                                    strokeWidth = prim.width + 1.5f,
                                     cap = StrokeCap.Round
                                 )
-                                // Core shaded cylinder body
                                 drawLine(
                                     color = prim.baseColor,
                                     start = prim.a,
@@ -748,28 +798,41 @@ fun Arrows3DGameScreen(
                                     strokeWidth = prim.width,
                                     cap = StrokeCap.Round
                                 )
-                                // Specular sheen highlight
-                                drawLine(
-                                    color = prim.highlightColor,
-                                    start = Offset(prim.a.x - prim.width * 0.14f, prim.a.y - prim.width * 0.14f),
-                                    end = Offset(prim.b.x - prim.width * 0.14f, prim.b.y - prim.width * 0.14f),
-                                    strokeWidth = prim.width * 0.28f,
-                                    cap = StrokeCap.Round
-                                )
-                            }
-                            is RenderPrim3D.ConeFacePrim -> {
-                                val path = Path().apply {
-                                    moveTo(prim.p0.x, prim.p0.y)
-                                    lineTo(prim.p1.x, prim.p1.y)
-                                    lineTo(prim.p2.x, prim.p2.y)
-                                    close()
+                                if (prim.drawSpecular && prim.width >= 3.5f) {
+                                    drawLine(
+                                        color = prim.highlightColor,
+                                        start = Offset(prim.a.x - prim.width * 0.14f, prim.a.y - prim.width * 0.14f),
+                                        end = Offset(prim.b.x - prim.width * 0.14f, prim.b.y - prim.width * 0.14f),
+                                        strokeWidth = prim.width * 0.26f,
+                                        cap = StrokeCap.Round
+                                    )
                                 }
-                                drawPath(path, color = prim.fillColor)
-                                drawPath(
-                                    path,
-                                    color = prim.strokeColor,
-                                    style = Stroke(width = 1.2f, join = StrokeJoin.Round)
-                                )
+                            }
+                            is RenderPrim3D.SmoothConePrim -> {
+                                val ring = prim.ring
+                                val nSides = ring.size
+                                // Draw smooth curved lateral cone slices with seamless fill (no harsh facet borders!)
+                                for (k in 0 until nSides) {
+                                    val p1 = ring[k]
+                                    val p2 = ring[(k + 1) % nSides]
+                                    val tri = Path().apply {
+                                        moveTo(prim.tip.x, prim.tip.y)
+                                        lineTo(p1.x, p1.y)
+                                        lineTo(p2.x, p2.y)
+                                        close()
+                                    }
+                                    drawPath(tri, color = prim.sliceColors[k])
+                                }
+                                // Draw smooth rounded circular base ellipse when cone points away
+                                if (prim.showBaseCap) {
+                                    val basePath = Path().apply {
+                                        moveTo(ring[0].x, ring[0].y)
+                                        for (k in 1 until nSides) lineTo(ring[k].x, ring[k].y)
+                                        close()
+                                    }
+                                    drawPath(basePath, color = prim.baseColor)
+                                    drawPath(basePath, color = prim.rimHighlight, style = Stroke(width = 0.9f, join = StrokeJoin.Round))
+                                }
                             }
                             is RenderPrim3D.RayPrim -> {
                                 drawLine(
@@ -783,7 +846,7 @@ fun Arrows3DGameScreen(
                         }
                     }
 
-                    // 4. Live 3D RGB Axis Gizmo in top-right corner!
+                    // 4. Live 3D RGB Axis Gizmo in top-right corner
                     val gizmoCenter = Offset(size.width - 42.dp.toPx(), 42.dp.toPx())
                     val gizmoR = 22.dp.toPx()
                     drawCircle(
@@ -792,10 +855,10 @@ fun Arrows3DGameScreen(
                         center = gizmoCenter
                     )
                     val axes = listOf(
-                        Triple(Point3F(1f, 0f, 0f), Color(0xFFE85D4A), "X"),
-                        Triple(Point3F(0f, 1f, 0f), Color(0xFF2B6CE6), "Y"),
-                        Triple(Point3F(0f, 0f, 1f), Color(0xFF1EA87A), "Z")
-                    ).map { (vec, col, _) ->
+                        Pair(Point3F(1f, 0f, 0f), Color(0xFFE85D4A)),
+                        Pair(Point3F(0f, 1f, 0f), Color(0xFF2B6CE6)),
+                        Pair(Point3F(0f, 0f, 1f), Color(0xFF1EA87A))
+                    ).map { (vec, col) ->
                         val c = proj.rotateVec(vec)
                         Triple(c, col, c.z)
                     }.sortedBy { it.third }
@@ -806,16 +869,39 @@ fun Arrows3DGameScreen(
                             color = col,
                             start = gizmoCenter,
                             end = end,
-                            strokeWidth = 3.2f,
+                            strokeWidth = 3.0f,
                             cap = StrokeCap.Round
                         )
-                        drawCircle(color = col, radius = 4.2f, center = end)
+                        drawCircle(color = col, radius = 3.8f, center = end)
                     }
-                    // unused suppression for baseUnitPx if needed
-                    if (baseUnitPx < 0f) Unit
                 }
 
-                // Orbit & tap guide pill at bottom of viewport
+                // Reset Zoom pill when zoomed in
+                if (zoom > 1.15f) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 12.dp, bottom = 36.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                zoom = 1f
+                                panOffset = Offset.Zero
+                            },
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 4.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.ZoomOutMap, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text("${"%.1f".format(zoom)}×", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
@@ -851,7 +937,7 @@ fun Arrows3DGameScreen(
                 }
             }
 
-            // Camera Angle Presets + Z-Layer Slicer Row
+            // Camera Angle Presets + Z-Layer Slicer (direct chips up to 10 layers, stepper up to 36 layers!)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -860,7 +946,6 @@ fun Arrows3DGameScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Camera snaps
                 MiniChip3D(strings.arrows3DViewIso, false) { snapCamera(0.68f, 0.52f) }
                 MiniChip3D(strings.arrows3DViewTop, false) { snapCamera(0.0f, 1.28f) }
                 MiniChip3D(strings.arrows3DViewFront, false) { snapCamera(0.0f, 0.08f) }
@@ -868,11 +953,32 @@ fun Arrows3DGameScreen(
 
                 Spacer(Modifier.width(4.dp))
 
-                // Z-layer slicer chips (All, Z1..Zn)
                 MiniChip3D(strings.arrows3DLayerAll, focusedLayer == null) { focusedLayer = null }
-                for (z in 0 until level.sizeZ) {
-                    MiniChip3D("Z${z + 1}", focusedLayer == z) {
-                        focusedLayer = if (focusedLayer == z) null else z
+                if (level.sizeZ <= 10) {
+                    for (z in 0 until level.sizeZ) {
+                        MiniChip3D("Z${z + 1}", focusedLayer == z) {
+                            focusedLayer = if (focusedLayer == z) null else z
+                        }
+                    }
+                } else {
+                    // Compact Z-floor stepper for giant 11..36 layer 3D sculptures!
+                    MiniChip3D("−", false) {
+                        focusedLayer = when (val cur = focusedLayer) {
+                            null -> level.sizeZ / 2
+                            else -> (cur - 1).coerceAtLeast(0)
+                        }
+                    }
+                    MiniChip3D(
+                        label = if (focusedLayer == null) "Z 1..${level.sizeZ}" else "Z${focusedLayer!! + 1}/${level.sizeZ}",
+                        selected = focusedLayer != null
+                    ) {
+                        focusedLayer = if (focusedLayer == null) level.sizeZ / 2 else null
+                    }
+                    MiniChip3D("+", false) {
+                        focusedLayer = when (val cur = focusedLayer) {
+                            null -> level.sizeZ / 2
+                            else -> (cur + 1).coerceAtMost(level.sizeZ - 1)
+                        }
                     }
                 }
             }
@@ -1048,7 +1154,7 @@ private class Camera3D(
             x = cx + c.x * persp,
             y = cy + c.y * persp,
             camZ = c.z,
-            scale = (persp / refPersp).coerceIn(0.45f, 2.2f)
+            scale = (persp / refPersp).coerceIn(0.45f, 2.4f)
         )
     }
 }
@@ -1062,7 +1168,8 @@ private fun hitTestArrow3D(
     height: Float,
     yaw: Float,
     pitch: Float,
-    zoom: Float
+    zoom: Float,
+    panOffset: Offset
 ): ArrowPath3D? {
     val maxDim = max(level.sizeX, max(level.sizeY, level.sizeZ)).toFloat()
     val camDist = maxDim * 2.85f + 1.4f
@@ -1075,11 +1182,11 @@ private fun hitTestArrow3D(
         pitch = pitch,
         camDist = camDist,
         focal = focal,
-        cx = width / 2f,
-        cy = height / 2f
+        cx = width / 2f + panOffset.x,
+        cy = height / 2f + panOffset.y
     )
-    val unitPx = (focal / camDist).coerceIn(22f, 130f)
-    val hitRadius = max(24f, unitPx * 0.36f)
+    val unitPx = (focal / camDist).coerceIn(6f, 120f)
+    val hitRadius = max(20f, unitPx * 0.30f)
 
     var bestArrow: ArrowPath3D? = null
     var bestCamZ = Float.NEGATIVE_INFINITY
@@ -1096,7 +1203,6 @@ private fun hitTestArrow3D(
             val (d, t) = pointToSegmentDistWithT(tap, Offset(a.x, a.y), Offset(b.x, b.y))
             if (d <= hitRadius) {
                 val segCamZ = a.camZ + (b.camZ - a.camZ) * t
-                // Prefer front-most arrow in 3D space (breaks ties within 0.25 voxels by closest screen distance)
                 val isCloserIn3D = segCamZ > bestCamZ + 0.25f
                 val isSimilarDepthCloserScreen = abs(segCamZ - bestCamZ) <= 0.25f && d < bestDist
                 if (bestArrow == null || isCloserIn3D || isSimilarDepthCloserScreen) {
@@ -1131,13 +1237,11 @@ private fun lerp3(a: Point3F, b: Point3F, t: Float): Point3F = Point3F(
 
 private fun orthoBasis(dir: Point3F): Pair<Point3F, Point3F> {
     val ref = if (abs(dir.z) < 0.85f) Point3F(0f, 0f, 1f) else Point3F(1f, 0f, 0f)
-    // u = normalize(dir x ref)
     val ux = dir.y * ref.z - dir.z * ref.y
     val uy = dir.z * ref.x - dir.x * ref.z
     val uz = dir.x * ref.y - dir.y * ref.x
     val uLen = sqrt(ux * ux + uy * uy + uz * uz).coerceAtLeast(1e-5f)
     val u = Point3F(ux / uLen, uy / uLen, uz / uLen)
-    // v = dir x u
     val v = Point3F(
         dir.y * u.z - dir.z * u.y,
         dir.z * u.x - dir.x * u.z,

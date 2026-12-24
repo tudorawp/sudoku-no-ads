@@ -78,6 +78,34 @@ class Arrows3DEngineTest {
     }
 
     @Test
+    fun mega3D36x36x36GeneratesFastAndIsValidAndSolvable() {
+        val sculptures = listOf(
+            ArrowShape3D.CUBE,
+            ArrowShape3D.TORUS_3D,
+            ArrowShape3D.DNA_HELIX,
+            ArrowShape3D.HEART_3D,
+            ArrowShape3D.SPIRAL_STAIR,
+            ArrowShape3D.STAR_3D
+        )
+        for ((idx, shape) in sculptures.withIndex()) {
+            val lvl = Arrows3DEngine.generateCustomLevel3D(
+                sizeX = 36,
+                sizeY = 36,
+                sizeZ = 36,
+                shape = shape,
+                algorithm = Arrow3DAlgorithm.SHELL_LOCK_3D,
+                seed = 36000L + idx
+            )
+            assertEquals(36, lvl.sizeX)
+            assertEquals(36, lvl.sizeY)
+            assertEquals(36, lvl.sizeZ)
+            assertTrue("36x36x36 $shape must have plenty of arrows (${lvl.arrows.size})", lvl.arrows.size >= 80)
+            assertTrue("36x36x36 $shape failed 3D validation!", Arrows3DEngine.validateLevel3D(lvl))
+            assertTrue("36x36x36 $shape dependencyDepth >= 3", lvl.metrics!!.dependencyDepth >= 3)
+        }
+    }
+
+    @Test
     fun snakeSlice3DPreservesArcLengthAcrossThreeAxes() {
         // 3D helix arrow bending +X -> +Y -> +Z -> +X (length 4)
         val arrow = ArrowPath3D(

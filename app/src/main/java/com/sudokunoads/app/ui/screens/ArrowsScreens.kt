@@ -60,12 +60,15 @@ import com.sudokunoads.app.ui.components.SoftCard
 import com.sudokunoads.app.ui.components.TopBackBar
 import com.sudokunoads.app.ui.i18n.LocalStrings
 import com.sudokunoads.app.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private enum class ArrowsHubTab { LEVELS_2D, SPACE_3D, MATRIX_LAB }
@@ -469,27 +472,18 @@ private fun ArrowsMatrixLabTab(
     val strings = LocalStrings.current
 
     var is3D by remember { mutableStateOf(false) }
-    var matrixSize2D by remember { mutableIntStateOf(8) }
-    var shape2D by remember { mutableStateOf(ArrowBoardShape.MATRIX) }
+    var matrixSize2D by remember { mutableIntStateOf(12) }
+    var shape2D by remember { mutableStateOf(ArrowBoardShape.STAR) }
     var algo2D by remember { mutableStateOf(ArrowGenAlgorithm.BOTTLENECK_LOCK) }
 
-    var size3DIndex by remember { mutableIntStateOf(3) } // default 4x4x4
-    var shape3D by remember { mutableStateOf(ArrowShape3D.CUBE) }
+    var matrixSize3D by remember { mutableIntStateOf(6) }
+    var shape3D by remember { mutableStateOf(ArrowShape3D.TORUS_3D) }
     var algo3D by remember { mutableStateOf(Arrow3DAlgorithm.SHELL_LOCK_3D) }
 
     var seed by remember { mutableLongStateOf(202604L) }
 
-    val sizes2D = listOf(4, 5, 6, 7, 8, 9, 10, 12, 14)
-    val sizes3D = listOf(
-        Triple(3, 3, 2),
-        Triple(3, 3, 3),
-        Triple(4, 4, 3),
-        Triple(4, 4, 4),
-        Triple(5, 5, 4),
-        Triple(5, 5, 5),
-        Triple(6, 6, 5),
-        Triple(6, 6, 6)
-    )
+    val presets2D = listOf(4, 8, 14, 24, 40, 64, 80, 100)
+    val presets3D = listOf(3, 4, 6, 10, 16, 24, 30, 36)
     val algos2D = listOf(
         ArrowGenAlgorithm.REVERSE_PEEL,
         ArrowGenAlgorithm.BOTTLENECK_LOCK,
@@ -504,14 +498,30 @@ private fun ArrowsMatrixLabTab(
         Arrow3DAlgorithm.SHELL_LOCK_3D
     )
 
-    val dims3D = sizes3D[size3DIndex.coerceIn(sizes3D.indices)]
+    var preview2D by remember { mutableStateOf<ArrowLevel?>(null) }
+    var preview3D by remember { mutableStateOf<ArrowLevel3D?>(null) }
+    var isPreviewBusy by remember { mutableStateOf(false) }
 
-    val preview2D: ArrowLevel? = remember(is3D, matrixSize2D, shape2D, algo2D, seed) {
-        if (!is3D) ArrowsEngine.generateCustomLevel(matrixSize2D, matrixSize2D, shape2D, algo2D, seed) else null
+    LaunchedEffect(is3D, matrixSize2D, shape2D, algo2D, matrixSize3D, shape3D, algo3D, seed) {
+        isPreviewBusy = true
+        // Tiny debounce so dragging the 4..100 or 3..36 slider stays silky smooth
+        delay(90L)
+        if (!is3D) {
+            val built = withContext(Dispatchers.Default) {
+                ArrowsEngine.generateCustomLevel(matrixSize2D, matrixSize2D, shape2D, algo2D, seed)
+            }
+            preview2D = built
+            preview3D = null
+        } else {
+            val built = withContext(Dispatchers.Default) {
+                Arrows3DEngine.generateCustomLevel3D(matrixSize3D, matrixSize3D, matrixSize3D, shape3D, algo3D, seed)
+            }
+            preview3D = built
+            preview2D = null
+        }
+        isPreviewBusy = false
     }
-    val preview3D: ArrowLevel3D? = remember(is3D, dims3D, shape3D, algo3D, seed) {
-        if (is3D) Arrows3DEngine.generateCustomLevel3D(dims3D.first, dims3D.second, dims3D.third, shape3D, algo3D, seed) else null
-    }
+
     val metrics = if (is3D) preview3D?.metrics else preview2D?.metrics
 
     Column(
@@ -519,9 +529,9 @@ private fun ArrowsMatrixLabTab(
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(bottom = 26.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(11.dp)
     ) {
-        // Live Algorithmic Preview Card + Real-time Complexity Metrics!
+        // Live Algorithmic Preview Card + Real-time Complexity Metrics
         SoftCard(cornerRadius = 20.dp, elevation = 4.dp) {
             Row(
                 modifier = Modifier
@@ -538,10 +548,20 @@ private fun ArrowsMatrixLabTab(
                         .padding(6.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (!is3D && preview2D != null) {
-                        Mini2DLevelPreview(level = preview2D, modifier = Modifier.fillMaxSize())
+                    if (isPreviewBusy && preview2D == null && preview3D == null) {
+                        CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                    } else if (!is3D && preview2D != null) {
+                        Mini2DLevelPreview(level = preview2D!!, modifier = Modifier.fillMaxSize())
                     } else if (is3D && preview3D != null) {
-                        Mini3DLevelPreview(level = preview3D, modifier = Modifier.fillMaxSize())
+                        Mini3DLevelPreview(level = preview3D!!, modifier = Modifier.fillMaxSize())
+                    }
+                    if (isPreviewBusy && (preview2D != null || preview3D != null)) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(16.dp),
+                            strokeWidth = 2.dp
+                        )
                     }
                 }
 
@@ -551,7 +571,7 @@ private fun ArrowsMatrixLabTab(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = if (is3D) "${dims3D.first}×${dims3D.second}×${dims3D.third}" else "${matrixSize2D}×${matrixSize2D}",
+                            text = if (is3D) "${matrixSize3D}×${matrixSize3D}×${matrixSize3D}" else "${matrixSize2D}×${matrixSize2D}",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -577,30 +597,60 @@ private fun ArrowsMatrixLabTab(
         // 2D vs 3D Space selector
         LabSectionLabel(strings.arrowsLabDimension)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LabOptionChip("2D Matrix", !is3D, Modifier.weight(1f)) { is3D = false }
-            LabOptionChip("3D Voxel Space", is3D, Modifier.weight(1f)) { is3D = true }
+            LabOptionChip("2D Matrix (up to 100×)", !is3D, Modifier.weight(1f)) { is3D = false }
+            LabOptionChip("3D Space (up to 36³)", is3D, Modifier.weight(1f)) { is3D = true }
         }
 
-        // Matrix Size selector (directly controls arrow count & algorithmic difficulty!)
-        LabSectionLabel(strings.arrowsLabMatrixSize)
+        // Matrix Size Slider + Quick Jump Chips
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LabSectionLabel(strings.arrowsLabMatrixSize)
+            Text(
+                text = if (is3D) {
+                    "${matrixSize3D}×${matrixSize3D}×${matrixSize3D} (${matrixSize3D * matrixSize3D * matrixSize3D})"
+                } else {
+                    "${matrixSize2D}×${matrixSize2D} (${matrixSize2D * matrixSize2D})"
+                },
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        if (!is3D) {
+            Slider(
+                value = matrixSize2D.toFloat(),
+                onValueChange = { matrixSize2D = it.roundToInt().coerceIn(4, ArrowsEngine.MAX_2D_SIZE) },
+                valueRange = 4f..ArrowsEngine.MAX_2D_SIZE.toFloat(),
+                modifier = Modifier.fillMaxWidth()
+            )
+        } else {
+            Slider(
+                value = matrixSize3D.toFloat(),
+                onValueChange = { matrixSize3D = it.roundToInt().coerceIn(3, Arrows3DEngine.MAX_3D_SIZE) },
+                valueRange = 3f..Arrows3DEngine.MAX_3D_SIZE.toFloat(),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             if (!is3D) {
-                sizes2D.forEach { n ->
+                presets2D.forEach { n ->
                     LabOptionChip("${n}×${n}", matrixSize2D == n) { matrixSize2D = n }
                 }
             } else {
-                sizes3D.forEachIndexed { idx, (x, y, z) ->
-                    LabOptionChip("${x}×${y}×${z}", size3DIndex == idx) { size3DIndex = idx }
+                presets3D.forEach { n ->
+                    LabOptionChip("${n}×${n}×${n}", matrixSize3D == n) { matrixSize3D = n }
                 }
             }
         }
 
-        // Board Shape selector
+        // Board Shape selector (20 2D shapes / 16 3D sculptures!)
         LabSectionLabel(strings.arrowsLabShape)
         Row(
             modifier = Modifier
@@ -659,7 +709,7 @@ private fun ArrowsMatrixLabTab(
                     if (!is3D) {
                         onPlayCustom2D(matrixSize2D, matrixSize2D, shape2D, algo2D, seed)
                     } else {
-                        onPlayCustom3D(dims3D.first, dims3D.second, dims3D.third, shape3D, algo3D, seed)
+                        onPlayCustom3D(matrixSize3D, matrixSize3D, matrixSize3D, shape3D, algo3D, seed)
                     }
                 },
                 shape = RoundedCornerShape(14.dp),
@@ -732,17 +782,18 @@ private fun Mini2DLevelPreview(level: ArrowLevel, modifier: Modifier = Modifier)
         val ox = (size.width - level.cols * cell) / 2f
         val oy = (size.height - level.rows * cell) / 2f
         val active = level.activeCells
-        if (active != null) {
+        if (active != null && active.size <= 1600) {
             for (pt in active) {
                 drawRoundRect(
                     color = cellBg,
-                    topLeft = Offset(ox + pt.x * cell + 0.5f, oy + pt.y * cell + 0.5f),
-                    size = Size(cell - 1f, cell - 1f),
-                    cornerRadius = CornerRadius(3f, 3f)
+                    topLeft = Offset(ox + pt.x * cell + 0.3f, oy + pt.y * cell + 0.3f),
+                    size = Size((cell - 0.6f).coerceAtLeast(1f), (cell - 0.6f).coerceAtLeast(1f)),
+                    cornerRadius = CornerRadius(2f, 2f)
                 )
             }
         }
-        val sw = (cell * 0.22f).coerceIn(1.5f, 4.5f)
+        val sw = (cell * 0.28f).coerceIn(0.9f, 4.0f)
+        val drawHeads = level.arrows.size <= 350
         for (a in level.arrows) {
             val col = directionalArrowColor(a.dir, ink)
             val p = Path().apply {
@@ -752,11 +803,13 @@ private fun Mini2DLevelPreview(level: ArrowLevel, modifier: Modifier = Modifier)
                 }
             }
             drawPath(p, color = col, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
-            drawCircle(
-                color = col,
-                radius = sw * 0.75f,
-                center = Offset(ox + (a.head.x + 0.5f) * cell, oy + (a.head.y + 0.5f) * cell)
-            )
+            if (drawHeads) {
+                drawCircle(
+                    color = col,
+                    radius = sw * 0.72f,
+                    center = Offset(ox + (a.head.x + 0.5f) * cell, oy + (a.head.y + 0.5f) * cell)
+                )
+            }
         }
     }
 }
@@ -785,8 +838,10 @@ private fun Mini3DLevelPreview(level: ArrowLevel3D, modifier: Modifier = Modifie
             return Offset(sx, sy) to depth
         }
 
-        val segs = ArrayList<Triple<Offset, Offset, Pair<Color, Float>>>()
-        for (a in level.arrows) {
+        val segs = ArrayList<Triple<Offset, Offset, Pair<Color, Float>>>(min(level.arrows.size * 5, 3000))
+        val stride = if (level.arrows.size > 450) 2 else 1
+        for (idx in level.arrows.indices step stride) {
+            val a = level.arrows[idx]
             val col = when (a.dir.axisIndex) {
                 0 -> Color(0xFFE85D4A)
                 1 -> Color(0xFF2B6CE6)
@@ -799,7 +854,7 @@ private fun Mini3DLevelPreview(level: ArrowLevel3D, modifier: Modifier = Modifie
             }
         }
         segs.sortBy { it.third.second }
-        val sw = (unit * 0.24f).coerceIn(2f, 5f)
+        val sw = (unit * 0.16f).coerceIn(1.1f, 3.8f)
         for ((p0, p1, cd) in segs) {
             drawLine(color = cd.first, start = p0, end = p1, strokeWidth = sw, cap = StrokeCap.Round)
         }
@@ -869,13 +924,34 @@ fun ArrowsGameScreen(
         else "lvl2d_$levelNumber"
     }
 
-    val level: ArrowLevel = remember(levelKey) {
-        if (customConfig != null) {
-            val (dims, shapeAlgo, seed) = customConfig
-            ArrowsEngine.generateCustomLevel(dims.first, dims.second, shapeAlgo.first, shapeAlgo.second, seed, 0)
-        } else {
-            ArrowsEngine.getLevel(levelNumber)
+    var levelState by remember(levelKey) { mutableStateOf<ArrowLevel?>(null) }
+
+    LaunchedEffect(levelKey) {
+        levelState = withContext(Dispatchers.Default) {
+            if (customConfig != null) {
+                val (dims, shapeAlgo, seed) = customConfig
+                ArrowsEngine.generateCustomLevel(dims.first, dims.second, shapeAlgo.first, shapeAlgo.second, seed, 0)
+            } else {
+                ArrowsEngine.getLevel(levelNumber)
+            }
         }
+    }
+
+    val level = levelState
+    if (level == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                Text(strings.generatingPuzzle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        return
     }
 
     var remainingIds by remember(levelKey) { mutableStateOf(level.arrows.map { it.id }.toSet()) }
@@ -1081,7 +1157,8 @@ fun ArrowsGameScreen(
                 }
             }
 
-            // Center Arrow Maze Canvas
+            // Center Arrow Maze Canvas (supports up to 100x100 with 14x pinch zoom & frustum culling!)
+            val maxZoom = max(3.5f, (maxOf(level.cols, level.rows) / 5.5f).coerceAtMost(14.0f))
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1090,7 +1167,7 @@ fun ArrowsGameScreen(
                     .pointerInput(levelKey, remainingIds, isWon, isLost) {
                         detectTransformGestures { _, gesturePan, gestureZoom, _ ->
                             if (maxOf(level.cols, level.rows) >= 6 || scale > 1.02f) {
-                                val newScale = (scale * gestureZoom).coerceIn(1f, 3.0f)
+                                val newScale = (scale * gestureZoom).coerceIn(1f, maxZoom)
                                 scale = newScale
                                 pan = if (newScale <= 1.01f) Offset.Zero else pan + gesturePan
                             }
@@ -1127,35 +1204,45 @@ fun ArrowsGameScreen(
                     val cell = min(w / (level.cols + 0.8f), h / (level.rows + 0.8f)) * scale
                     val originX = (w - level.cols * cell) / 2f + pan.x
                     val originY = (h - level.rows * cell) / 2f + pan.y
-                    val strokeW = (cell * 0.145f).coerceIn(3.5f, 13f)
-                    val headLen = (cell * 0.34f).coerceIn(8.5f, 28f)
-                    val headHalfW = (cell * 0.22f).coerceIn(5.5f, 19f)
+                    val strokeW = (cell * 0.155f).coerceIn(1.3f, 13f)
+                    val headLen = (cell * 0.36f).coerceIn(3.4f, 28f)
+                    val headHalfW = (cell * 0.23f).coerceIn(2.2f, 19f)
 
-                    // 1. Render crisp silhouette tiles for non-rectangular shapes, or subtle grid dots on big matrices
+                    // Visible cell bounds for O(visible) viewport culling on giant 100x100 matrices
+                    val visMinX = (((-cell - originX) / cell).toInt() - 1).coerceIn(0, level.cols - 1)
+                    val visMaxX = (((w + cell - originX) / cell).toInt() + 1).coerceIn(0, level.cols - 1)
+                    val visMinY = (((-cell - originY) / cell).toInt() - 1).coerceIn(0, level.rows - 1)
+                    val visMaxY = (((h + cell - originY) / cell).toInt() + 1).coerceIn(0, level.rows - 1)
+
+                    // 1. Render crisp silhouette tiles for non-rectangular shapes, or subtle grid dots
                     val activeMask = level.activeCells
-                    if (activeMask != null) {
+                    if (activeMask != null && cell >= 5.5f) {
                         val cr = CornerRadius(cell * 0.18f, cell * 0.18f)
+                        val drawBorder = cell >= 12f
                         for (pt in activeMask) {
-                            val left = originX + pt.x * cell + 1.2f
-                            val top = originY + pt.y * cell + 1.2f
-                            val tileSz = (cell - 2.4f).coerceAtLeast(2f)
+                            if (pt.x < visMinX || pt.x > visMaxX || pt.y < visMinY || pt.y > visMaxY) continue
+                            val left = originX + pt.x * cell + 0.8f
+                            val top = originY + pt.y * cell + 0.8f
+                            val tileSz = (cell - 1.6f).coerceAtLeast(1.5f)
                             drawRoundRect(
                                 color = maskFillColor,
                                 topLeft = Offset(left, top),
                                 size = Size(tileSz, tileSz),
                                 cornerRadius = cr
                             )
-                            drawRoundRect(
-                                color = maskBorderColor,
-                                topLeft = Offset(left, top),
-                                size = Size(tileSz, tileSz),
-                                cornerRadius = cr,
-                                style = Stroke(width = 1f)
-                            )
+                            if (drawBorder) {
+                                drawRoundRect(
+                                    color = maskBorderColor,
+                                    topLeft = Offset(left, top),
+                                    size = Size(tileSz, tileSz),
+                                    cornerRadius = cr,
+                                    style = Stroke(width = 1f)
+                                )
+                            }
                         }
-                    } else if (maxOf(level.cols, level.rows) >= 7) {
-                        for (ry in 0 until level.rows) {
-                            for (rx in 0 until level.cols) {
+                    } else if (activeMask == null && maxOf(level.cols, level.rows) >= 7 && cell >= 16f) {
+                        for (ry in visMinY..visMaxY) {
+                            for (rx in visMinX..visMaxX) {
                                 drawCircle(
                                     color = strokeColor.copy(alpha = 0.08f),
                                     radius = strokeW * 0.22f,
@@ -1178,31 +1265,54 @@ fun ArrowsGameScreen(
                         val isFlashedBlocker = flashBlockerId == arrow.id && !isExiting
                         val isHinted = hintedArrowId == arrow.id && !isExiting
 
-                        val bodyLen = (arrow.cells.size - 1).toFloat()
-                        val track = ArrowsEngine.buildExtendedTrack(arrow, exitDistCells)
-
-                        val sTail: Float
-                        val sHead: Float
-                        val alpha: Float
-                        if (isExiting) {
-                            val p = exitAnim.value
-                            val travel = p * (bodyLen + exitDistCells)
-                            sTail = travel
-                            sHead = travel + bodyLen
-                            alpha = if (p > 0.80f) ((1f - p) / 0.20f).coerceIn(0f, 1f) else 1f
-                        } else if (isBlocked) {
-                            val nudge = blockedAnim.value * 0.36f
-                            sTail = nudge
-                            sHead = bodyLen + nudge
-                            alpha = 1f
-                        } else {
-                            sTail = 0f
-                            sHead = bodyLen
-                            alpha = 1f
+                        // Fast frustum cull for resting arrows on giant matrices
+                        if (!isExiting && !isHinted) {
+                            var anyInView = false
+                            for (c in arrow.cells) {
+                                if (c.x in visMinX..visMaxX && c.y in visMinY..visMaxY) {
+                                    anyInView = true
+                                    break
+                                }
+                            }
+                            if (!anyInView) continue
                         }
 
-                        val slice = ArrowsEngine.sliceSnakePolyline(track, sTail, sHead)
-                        if (slice.points.size < 2) continue
+                        val bodyLen = (arrow.cells.size - 1).toFloat()
+                        val alpha: Float
+                        val screenPts: List<Offset>
+                        val dx: Float
+                        val dy: Float
+
+                        if (!isExiting && !isBlocked) {
+                            // Zero-allocation fast path for resting arrows!
+                            alpha = 1f
+                            screenPts = arrow.cells.map { c ->
+                                Offset(originX + (c.x + 0.5f) * cell, originY + (c.y + 0.5f) * cell)
+                            }
+                            dx = arrow.dir.dx.toFloat()
+                            dy = arrow.dir.dy.toFloat()
+                        } else {
+                            val track = ArrowsEngine.buildExtendedTrack(arrow, exitDistCells)
+                            val sTail: Float
+                            val sHead: Float
+                            if (isExiting) {
+                                val p = exitAnim.value
+                                val travel = p * (bodyLen + exitDistCells)
+                                sTail = travel
+                                sHead = travel + bodyLen
+                                alpha = if (p > 0.80f) ((1f - p) / 0.20f).coerceIn(0f, 1f) else 1f
+                            } else {
+                                val nudge = blockedAnim!!.value * 0.36f
+                                sTail = nudge
+                                sHead = bodyLen + nudge
+                                alpha = 1f
+                            }
+                            val slice = ArrowsEngine.sliceSnakePolyline(track, sTail, sHead)
+                            if (slice.points.size < 2) continue
+                            screenPts = slice.points.map { p -> Offset(originX + p.x * cell, originY + p.y * cell) }
+                            dx = slice.headDirX
+                            dy = slice.headDirY
+                        }
 
                         val baseColor = if (directionalColors) directionalArrowColor(arrow.dir, strokeColor) else strokeColor
                         val color = when {
@@ -1213,11 +1323,6 @@ fun ArrowsGameScreen(
                             else -> baseColor
                         }
 
-                        val screenPts = slice.points.map { p ->
-                            Offset(originX + p.x * cell, originY + p.y * cell)
-                        }
-                        val dx = slice.headDirX
-                        val dy = slice.headDirY
                         val lastPt = screenPts.last()
                         val tip = Offset(lastPt.x + dx * headLen * 0.25f, lastPt.y + dy * headLen * 0.25f)
                         val shaftStop = Offset(tip.x - dx * headLen * 0.65f, tip.y - dy * headLen * 0.65f)
@@ -1288,7 +1393,7 @@ fun ArrowsGameScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(Icons.Rounded.ZoomOutMap, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
-                            Text("1×", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text("${"%.1f".format(scale)}×", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -1425,6 +1530,16 @@ private fun shapeGlyph(shape: ArrowBoardShape): String = when (shape) {
     ArrowBoardShape.ARROW -> "▲"
     ArrowBoardShape.CASTLE -> "♜"
     ArrowBoardShape.OCTAGON -> "⬡"
+    ArrowBoardShape.STAR -> "★"
+    ArrowBoardShape.BUTTERFLY -> "❖"
+    ArrowBoardShape.CRESCENT -> "☾"
+    ArrowBoardShape.SPIRAL_GALAXY -> "🌀"
+    ArrowBoardShape.SKULL -> "☠"
+    ArrowBoardShape.CROWN -> "♛"
+    ArrowBoardShape.INFINITY -> "∞"
+    ArrowBoardShape.LIGHTNING -> "⚡"
+    ArrowBoardShape.TREE -> "🌲"
+    ArrowBoardShape.LABYRINTH_RINGS -> "▣"
 }
 
 private fun directionalArrowColor(dir: ArrowDir, fallback: Color): Color = when (dir) {

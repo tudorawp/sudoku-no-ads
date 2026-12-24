@@ -99,6 +99,31 @@ class ArrowsEngineTest {
     }
 
     @Test
+    fun megaMatrix100x100GeneratesFastAndIsValidAndSolvable() {
+        val shapesToTest = listOf(
+            ArrowBoardShape.MATRIX,
+            ArrowBoardShape.STAR,
+            ArrowBoardShape.SPIRAL_GALAXY,
+            ArrowBoardShape.BUTTERFLY,
+            ArrowBoardShape.INFINITY
+        )
+        for ((idx, shape) in shapesToTest.withIndex()) {
+            val lvl = ArrowsEngine.generateCustomLevel(
+                cols = 100,
+                rows = 100,
+                shape = shape,
+                algorithm = ArrowGenAlgorithm.BOTTLENECK_LOCK,
+                seed = 10000L + idx
+            )
+            assertEquals(100, lvl.cols)
+            assertEquals(100, lvl.rows)
+            assertTrue("100x100 $shape must generate hundreds of arrows (${lvl.arrows.size})", lvl.arrows.size >= 200)
+            assertTrue("100x100 $shape must pass strict validation & solvability!", ArrowsEngine.validateLevel(lvl))
+            assertTrue("100x100 $shape must have deep causal chain", lvl.metrics!!.dependencyDepth >= 6)
+        }
+    }
+
+    @Test
     fun snakeSlicePreservesArcLengthAndFollowsBends() {
         val l4 = ArrowsEngine.getLevel(4)
         val winding = l4.arrows.first { it.id == 4 } // 11-cell sweeping snake

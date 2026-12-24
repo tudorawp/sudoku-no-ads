@@ -305,7 +305,17 @@ enum class ArrowBoardShape {
     ISLANDS,
     ARROW,
     CASTLE,
-    OCTAGON
+    OCTAGON,
+    STAR,
+    BUTTERFLY,
+    CRESCENT,
+    SPIRAL_GALAXY,
+    SKULL,
+    CROWN,
+    INFINITY,
+    LIGHTNING,
+    TREE,
+    LABYRINTH_RINGS
 }
 
 enum class ArrowGenAlgorithm {
@@ -402,7 +412,16 @@ enum class ArrowShape3D {
     HOLLOW_CUBE,
     CROSS_3D,
     OCTAHEDRON,
-    ARCH
+    ARCH,
+    SPHERE_3D,
+    TORUS_3D,
+    DNA_HELIX,
+    HOURGLASS_3D,
+    STAR_3D,
+    SPIRAL_STAIR,
+    CASTLE_3D,
+    TWIN_TOWERS,
+    HEART_3D
 }
 
 enum class Arrow3DAlgorithm {
