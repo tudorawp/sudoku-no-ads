@@ -12,6 +12,7 @@ captures/
 *.keystore
 *.jks
 *.apk
+!releases/*.apk
 *.aab
 *.log
 .DS_Store
